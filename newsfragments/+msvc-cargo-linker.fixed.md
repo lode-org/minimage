@@ -1,0 +1,1 @@
+Meson leaves `CARGO_TARGET_<TRIPLE>_LINKER` unset when the C compiler uses MSVC argument syntax, so `rustc` keeps `link.exe` instead of passing `cl` to build scripts. `scripts/check-cargo-linker.py` checks the configured linker environment in `meson test` and CI across Linux, macOS, and Windows MSVC.
