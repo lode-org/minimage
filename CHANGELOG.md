@@ -2,6 +2,91 @@
 
 <!-- towncrier release notes start -->
 
+## 0.3.0 - 2026-11-29
+
+### Added
+
+A C interface for hosts that load the library at run time, beside the
+existing entry points, which keep their names and behaviour. A host resolves
+`minimage_abi_stamp`, `minimage_abi_compatible`, and `minimage_ops_get` by
+name; compatible means the same `MINIMAGE_ABI_MAJOR` and
+`MINIMAGE_ABI_LAYOUT_REVISION`, and the minor is informational. The
+size-prefixed `minimage_ops` table holds lattice handles built from edges or
+vectors with per-axis periodicity, the engine wrap and the nearest image of
+many differences or pairs, and the wrap of many points into the cell. Each
+returns an `int32_t` status with a stable code: `0` success, positive for a
+recoverable failure such as `MINIMAGE_STATUS_BAD_CELL` or
+`MINIMAGE_STATUS_UNSUPPORTED`, negative for misuse or a panic caught at the
+boundary. `minimage_capabilities` reports what the library does, and a
+missing capability is `MINIMAGE_STATUS_UNSUPPORTED`, never a different
+result. `include/minimage_abi.hpp` is a header-only C++ wrapper over the
+table, Meson provides the headers alone as `minimage-headers`, and
+`packaging/wrapdb/minimage-headers.wrap` serves a host with no Rust
+toolchain.
+
+The C ABI adds `minimage_visit_pairs_within_images` and the
+`mi_image_pair_visitor` callback type, and the C++ header adds
+`minimage::visit_pairs_within_images`. They walk every periodic image within
+a cutoff in one pass without allocating a pair buffer. A nonzero callback
+return stops the C walk early, and a C++ visitor that throws stops the walk
+and has its exception rethrown to the caller once the C call has returned.
+`minimage::pairs_within_images` now collects through the same visitor.
+
+Two C functions: `minimage_cell_from_con_box_exact` builds a cell from CON lengths and angles with an angle equal to 90 degrees taken as an exact right angle, so an orthogonal box is the diagonal of its lengths, and `minimage_unique_image_radius` returns the radius inside which a pair displacement has one nearest image.
+
+`PeriodicSpace` and the `Metric` trait add independent optional periods to
+N-dimensional feature vectors. Rust, C, and Python APIs wrap points and
+differences, compute scalar and contiguous row-major batch distances,
+and provide per-axis and point-to-AABB lower bounds for spatial-tree
+pruning. The zero-sized `Euclidean` implementation uses the same trait.
+
+`codemeta.json` and `.zenodo.json` describe minimage next to `CITATION.cff`, which now gives the author's email, affiliation and keywords, and `scripts/sync-version.py` and `scripts/check_version_lockstep.py` keep the version and release date of all three in step with `Cargo.toml`.
+
+`pairs_within_images`, `visit_pairs_within_images`, `cutoff_exceeds_half_width`, `image_extents`, and `ImagePair` enumerate every periodic image of a point set strictly inside a cutoff for small or skewed cells where `2 * cutoff` reaches or exceeds a periodic face altitude. The C and C++ ABIs expose `mi_image_pair`, `minimage_pairs_within_images`, and `minimage::pairs_within_images`.
+
+`wrap_ortho_half_strict` in Rust and `minimage::wrap_ortho_half_strict` in C++ wrap one orthorhombic component into the closed interval `[-L/2, L/2]`. The result is the exact nearest image, folded from the exact `fmod` remainder, so values one ulp inside `L/2`, decimal ties such as `0.45` against `0.3`, and large multiples such as `1e308` against `0.5` all stay finite and in range. An exact binary tie keeps the sign of the input. A non-finite component, or a non-finite or non-positive length, returns NaN in both languages.
+
+### Changed
+
+`Error::Empty` now reads `empty input` instead of `no pairs`. It covers
+an empty or misaligned ring-polymer input and a zero-dimension
+`PeriodicSpace`. The C API reports the same text through
+`minimage_last_error`, and Python raises `ValueError` with that text
+for `PeriodicSpace([])` instead of `periods must not be empty`.
+
+`Error` gains `BadCutoff`, `NonFinite`, `ImageShiftOverflow`, `ImageExtent`, and `ImageCount` for the image-pair enumeration and the N-dimensional metrics. A `match` over `Error` without a wildcard arm has to handle them.
+
+### Fixed
+
+A diagonal cell built with a negative edge, such as
+`Cell::ortho(-15.0, -15.0, 15.0)` or the same rows through
+`minimage_cell_from_vectors` and `minimage_cell_from_ase`, kept the signed
+edges in `H` and its inverse while the orthorhombic wrap, the fold, and
+`lattice_shift` counted in `|edge|`. `cartesian(fractional(r))` then
+returned a point that was no image of `r`, `lattice_shift(1, 0, 0)` was
+not `a()`, and `filter_shifted` applied a shift along the opposite vector
+to the one `H` named. An orthorhombic cell now stores each lattice vector
+with a positive diagonal entry, which is the same lattice, so every stored
+quantity and the `mi_cell` the C constructors write back agree. Sheared
+cells were already consistent for any sign or handedness and keep the
+vectors they were given. A brute-force scan over lattice images now checks
+both.
+
+`PeriodicSpace` displacements are now the exact minimum image of `q - p`,
+rounded once. The same exact images feed `dist2`, `distance`, `dist2_many`,
+`dist2_pairs`, `axis_min_dist2`, `aabb_min_dist2`, and the N-dimensional C
+API's `minimage_nd_dist2`, `minimage_nd_distance`, `minimage_nd_dist2_many`,
+`minimage_nd_axis_min_dist2`, and `minimage_nd_aabb_min_dist2`. On a
+periodic axis, finite coordinates up to `+-f64::MAX` now give a
+displacement component in `[-period / 2, period / 2]` instead of `inf` or
+`NaN`, so squared distances stay finite when the periods are moderate.
+Open axes still subtract directly and can overflow, and a squared
+component above `f64::MAX` still rounds to `inf`. Large coordinates with
+small periods no longer lose their image: with period `1e-6`, `-10 -> 0`
+gives `4.525188817411374e-16`, not zero. Interval and box bounds never
+exceed the correctly rounded exact minimum, nor `dist2` to any point in
+the box.
+
 ## 0.2.3 - 2026-11-19
 
 ### Changed
