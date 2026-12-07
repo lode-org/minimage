@@ -22,8 +22,16 @@ jobs:
       - name: Assemble site
         run: |
           test -f website/index.html
+          test -f website/robots.txt
+          test -f website/llms.txt
+          python3 scripts/build_llms.py
           mkdir -p _site
           cp website/*.html _site/
+          cp website/robots.txt \
+             website/llms.txt \
+             website/llms-full.txt \
+             website/sitemap.xml \
+             _site/
           cp -a website/css _site/css
           mkdir -p _site/assets
           cp assets/branding/minimage-icon.svg \

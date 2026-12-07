@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://lode-org.github.io/minimage/explanation.html</loc>
+  </url>
+  <url>
+    <loc>https://lode-org.github.io/minimage/getting-started.html</loc>
+  </url>
+  <url>
+    <loc>https://lode-org.github.io/minimage/howto.html</loc>
+  </url>
+  <url>
+    <loc>https://lode-org.github.io/minimage/index.html</loc>
+  </url>
+  <url>
+    <loc>https://lode-org.github.io/minimage/llms-full.txt</loc>
+  </url>
+  <url>
+    <loc>https://lode-org.github.io/minimage/llms.txt</loc>
+  </url>
+  <url>
+    <loc>https://lode-org.github.io/minimage/reference.html</loc>
+  </url>
+  <url>
+    <loc>https://lode-org.github.io/minimage/simd.html</loc>
+  </url>
+  <url>
+    <loc>https://lode-org.github.io/minimage/tutorial.html</loc>
+  </url>
+</urlset>

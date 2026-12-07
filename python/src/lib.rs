@@ -95,6 +95,53 @@ fn map_err(err: minimage::Error) -> PyErr {
     PyValueError::new_err(err.to_string())
 }
 
+fn assert_batch_send_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<dlpack::Rows<'static, f64>>();
+    assert_send_sync::<dlpack::Rows<'static, u32>>();
+    assert_send_sync::<dlpack::Rows<'static, u64>>();
+    assert_send_sync::<dlpack::FlatRows<'static>>();
+    assert_send_sync::<minimage::Cell>();
+    assert_send_sync::<minimage::PeriodicSpace>();
+    assert_send_sync::<minimage::Error>();
+}
+
+// `Borrowed` holds the producer pointer. Its `Drop` calls the DLPack
+// deleter, which may run Python, so the guard must stay `!Send` and must
+// not cross `allow_threads`. Inference of `_` fails when `Borrowed: Send`.
+const _: fn() = || {
+    trait AmbiguousIfImpl<A> {
+        fn some_item() {}
+    }
+    impl<T: ?Sized> AmbiguousIfImpl<()> for T {}
+    #[allow(dead_code)]
+    struct Invalid;
+    impl<T: ?Sized + Send> AmbiguousIfImpl<Invalid> for T {}
+    let _ = <dlpack::Borrowed as AmbiguousIfImpl<_>>::some_item;
+};
+
+/// Run `kernel` without the GIL.
+///
+/// `python/Cargo.toml` pins PyO3 0.23. `Python::allow_threads` is the
+/// 0.23 name; `Python::detach` replaces it in 0.26 and is not available
+/// here. On 0.23 `Ungil` is every `Send` type, and `allow_threads` is not
+/// deprecated.
+///
+/// A `dlpack::Rows::View` or `FlatRows::View` is a shared slice of `f64`,
+/// `u32`, or `u64` (`Send + Sync`). The `dlpack::Borrowed` behind that
+/// slice is `!Send`. Leave the borrow in the caller so it outlives
+/// `kernel`, and drop it only after this function returns.
+/// `allow_threads` reacquires the GIL before returning, including when
+/// `kernel` panics, so that deleter runs with the GIL held.
+fn without_gil<T, F>(py: Python<'_>, kernel: F) -> PyResult<T>
+where
+    F: Send + FnOnce() -> Result<T, minimage::Error>,
+    T: Send,
+{
+    assert_batch_send_sync();
+    py.allow_threads(kernel).map_err(map_err)
+}
+
 fn fixed_triple(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<[u64; 3]> {
     if let Some(b) = dlpack::borrow(obj)? {
         let rows = b.rows_u64(what)?;
@@ -321,15 +368,15 @@ impl PyPeriodicSpace {
     /// Squared distances from `point` to each row of `points`.
     fn dist2_many(
         &self,
+        py: Python<'_>,
         point: &Bound<'_, PyAny>,
         points: &Bound<'_, PyAny>,
     ) -> PyResult<Vec<f64>> {
         let point = vector(point, self.inner.dimensions(), "point")?;
         let (points, count) = rows(points, self.inner.dimensions(), "points")?;
         let mut out = vec![0.0; count];
-        self.inner
-            .dist2_many(&point, &points, &mut out)
-            .map_err(map_err)?;
+        let space = self.inner.clone();
+        without_gil(py, || space.dist2_many(&point, &points, &mut out))?;
         Ok(out)
     }
 
@@ -360,9 +407,12 @@ impl PyPeriodicSpace {
             return Err(map_err(minimage::Error::BufferSize));
         }
         let mut out = vec![0.0; count];
-        self.inner
-            .dist2_pairs(&left, &right, &mut out)
-            .map_err(map_err)?;
+        let space = self.inner.clone();
+        without_gil(py, || space.dist2_pairs(&left, &right, &mut out))?;
+        drop(left);
+        drop(right);
+        drop(borrowed_left);
+        drop(borrowed_right);
         out_f64(py, out)
     }
 
@@ -447,6 +497,7 @@ impl PyCell {
     ///
     /// Raises `ValueError` if the recovered cell is singular or non-finite.
     #[staticmethod]
+    #[allow(clippy::too_many_arguments)]
     fn from_lammps_bounds(
         xspan: f64,
         yspan: f64,
@@ -527,17 +578,18 @@ impl PyCell {
         qs: &Bound<'_, PyAny>,
     ) -> PyResult<PyObject> {
         let p = triple(p, "p")?;
+        let cell = self.inner;
         if let Some(b) = dlpack::borrow(qs)? {
             let rows = b.rows_f64("qs")?;
             let mut out = vec![0.0; rows.len()];
-            dist2_many(&self.inner, p, &rows, &mut out).map_err(map_err)?;
+            without_gil(py, || dist2_many(&cell, p, &rows, &mut out))?;
             drop(rows);
             drop(b);
             return out_f64(py, out);
         }
         let packed = triples(qs, "qs")?;
         let mut out = vec![0.0; packed.len()];
-        dist2_many(&self.inner, p, &packed, &mut out).map_err(map_err)?;
+        without_gil(py, || dist2_many(&cell, p, &packed, &mut out))?;
         out.into_py_any(py)
     }
 
@@ -560,7 +612,12 @@ impl PyCell {
             None => dlpack::Rows::Owned(triples(qs, "qs")?),
         };
         let mut out = vec![0.0; rp.len()];
-        dist2_pairs(&self.inner, &rp, &rq, &mut out).map_err(map_err)?;
+        let cell = self.inner;
+        without_gil(py, || dist2_pairs(&cell, &rp, &rq, &mut out))?;
+        drop(rp);
+        drop(rq);
+        drop(bp);
+        drop(bq);
         if array {
             out_f64(py, out)
         } else {
@@ -577,15 +634,18 @@ impl PyCell {
         qs: &Bound<'_, PyAny>,
     ) -> PyResult<PyObject> {
         let p = triple(p, "p")?;
+        let cell = self.inner;
         if let Some(b) = dlpack::borrow(qs)? {
             let rows = b.rows_f64("qs")?;
             let mut out = vec![0.0; rows.len()];
-            dist2_euclidean_many(&self.inner, p, &rows, &mut out).map_err(map_err)?;
+            without_gil(py, || dist2_euclidean_many(&cell, p, &rows, &mut out))?;
+            drop(rows);
+            drop(b);
             return out_f64(py, out);
         }
         let packed = triples(qs, "qs")?;
         let mut out = vec![0.0; packed.len()];
-        dist2_euclidean_many(&self.inner, p, &packed, &mut out).map_err(map_err)?;
+        without_gil(py, || dist2_euclidean_many(&cell, p, &packed, &mut out))?;
         out.into_py_any(py)
     }
 
@@ -608,7 +668,12 @@ impl PyCell {
             None => dlpack::Rows::Owned(triples(qs, "qs")?),
         };
         let mut out = vec![0.0; rp.len()];
-        dist2_euclidean_pairs(&self.inner, &rp, &rq, &mut out).map_err(map_err)?;
+        let cell = self.inner;
+        without_gil(py, || dist2_euclidean_pairs(&cell, &rp, &rq, &mut out))?;
+        drop(rp);
+        drop(rq);
+        drop(bp);
+        drop(bq);
         if array {
             out_f64(py, out)
         } else {
@@ -663,8 +728,14 @@ impl PyCell {
             },
         };
         let mut out = vec![0.0; rp.len()];
-        dist2_euclidean_pairs_warm(&self.inner, &rp, &rq, &mut shifts, &mut out)
-            .map_err(map_err)?;
+        let cell = self.inner;
+        without_gil(py, || {
+            dist2_euclidean_pairs_warm(&cell, &rp, &rq, &mut shifts, &mut out)
+        })?;
+        drop(rp);
+        drop(rq);
+        drop(bp);
+        drop(bq);
         if dlpack::have_numpy(py) {
             Ok((
                 dlpack::array_f64(py, out)?,
@@ -683,15 +754,18 @@ impl PyCell {
 
     /// 32-bit fixed-point fractions of each row, as uint32.
     fn fixed32_many(&self, py: Python<'_>, rs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let cell = self.inner;
         if let Some(b) = dlpack::borrow(rs)? {
             let rows = b.rows_f64("rs")?;
             let mut out = vec![[0u32; 3]; rows.len()];
-            fixed32_many(&self.inner, &rows, &mut out).map_err(map_err)?;
+            without_gil(py, || fixed32_many(&cell, &rows, &mut out))?;
+            drop(rows);
+            drop(b);
             return out_rows_u32(py, out);
         }
         let packed = triples(rs, "rs")?;
         let mut out = vec![[0u32; 3]; packed.len()];
-        fixed32_many(&self.inner, &packed, &mut out).map_err(map_err)?;
+        without_gil(py, || fixed32_many(&cell, &packed, &mut out))?;
         out.into_py_any(py)
     }
 
@@ -710,15 +784,18 @@ impl PyCell {
         qs: &Bound<'_, PyAny>,
     ) -> PyResult<PyObject> {
         let p = fixed32_triple(p, "p")?;
+        let cell = self.inner;
         if let Some(b) = dlpack::borrow(qs)? {
             let rows = b.rows_u32("qs")?;
             let mut out = vec![0.0; rows.len()];
-            dist2_many_fixed32(&self.inner, p, &rows, &mut out).map_err(map_err)?;
+            without_gil(py, || dist2_many_fixed32(&cell, p, &rows, &mut out))?;
+            drop(rows);
+            drop(b);
             return out_f64(py, out);
         }
         let packed = fixed32_triples(qs, "qs")?;
         let mut out = vec![0.0; packed.len()];
-        dist2_many_fixed32(&self.inner, p, &packed, &mut out).map_err(map_err)?;
+        without_gil(py, || dist2_many_fixed32(&cell, p, &packed, &mut out))?;
         out.into_py_any(py)
     }
 
@@ -741,7 +818,12 @@ impl PyCell {
             None => dlpack::Rows::Owned(fixed32_triples(qs, "qs")?),
         };
         let mut out = vec![0.0; rp.len()];
-        dist2_pairs_fixed32(&self.inner, &rp, &rq, &mut out).map_err(map_err)?;
+        let cell = self.inner;
+        without_gil(py, || dist2_pairs_fixed32(&cell, &rp, &rq, &mut out))?;
+        drop(rp);
+        drop(rq);
+        drop(bp);
+        drop(bq);
         if array {
             out_f64(py, out)
         } else {
@@ -756,15 +838,18 @@ impl PyCell {
 
     /// Fixed-point fractional coordinates of each row, as uint64.
     fn fixed_many(&self, py: Python<'_>, rs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let cell = self.inner;
         if let Some(b) = dlpack::borrow(rs)? {
             let rows = b.rows_f64("rs")?;
             let mut out = vec![[0u64; 3]; rows.len()];
-            fixed_many(&self.inner, &rows, &mut out).map_err(map_err)?;
+            without_gil(py, || fixed_many(&cell, &rows, &mut out))?;
+            drop(rows);
+            drop(b);
             return out_rows_u64(py, out);
         }
         let packed = triples(rs, "rs")?;
         let mut out = vec![[0u64; 3]; packed.len()];
-        fixed_many(&self.inner, &packed, &mut out).map_err(map_err)?;
+        without_gil(py, || fixed_many(&cell, &packed, &mut out))?;
         out.into_py_any(py)
     }
 
@@ -783,15 +868,18 @@ impl PyCell {
         qs: &Bound<'_, PyAny>,
     ) -> PyResult<PyObject> {
         let p = fixed_triple(p, "p")?;
+        let cell = self.inner;
         if let Some(b) = dlpack::borrow(qs)? {
             let rows = b.rows_u64("qs")?;
             let mut out = vec![0.0; rows.len()];
-            dist2_many_fixed(&self.inner, p, &rows, &mut out).map_err(map_err)?;
+            without_gil(py, || dist2_many_fixed(&cell, p, &rows, &mut out))?;
+            drop(rows);
+            drop(b);
             return out_f64(py, out);
         }
         let packed = fixed_triples(qs, "qs")?;
         let mut out = vec![0.0; packed.len()];
-        dist2_many_fixed(&self.inner, p, &packed, &mut out).map_err(map_err)?;
+        without_gil(py, || dist2_many_fixed(&cell, p, &packed, &mut out))?;
         out.into_py_any(py)
     }
 
@@ -814,7 +902,12 @@ impl PyCell {
             None => dlpack::Rows::Owned(fixed_triples(qs, "qs")?),
         };
         let mut out = vec![0.0; rp.len()];
-        dist2_pairs_fixed(&self.inner, &rp, &rq, &mut out).map_err(map_err)?;
+        let cell = self.inner;
+        without_gil(py, || dist2_pairs_fixed(&cell, &rp, &rq, &mut out))?;
+        drop(rp);
+        drop(rq);
+        drop(bp);
+        drop(bq);
         if array {
             out_f64(py, out)
         } else {
@@ -910,15 +1003,18 @@ impl PyCell {
     /// nested Python sequences. Returns an `(N, 3)` `float64` NumPy array
     /// for array inputs, or a Python list otherwise.
     fn wrap_many(&self, py: Python<'_>, diffs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let cell = self.inner;
         if let Some(b) = dlpack::borrow(diffs)? {
             let rows = b.rows_f64("diffs")?;
             let mut out = vec![[0.0, 0.0, 0.0]; rows.len()];
-            wrap_many(&self.inner, &rows, &mut out).map_err(map_err)?;
+            without_gil(py, || wrap_many(&cell, &rows, &mut out))?;
+            drop(rows);
+            drop(b);
             return out_rows_f64(py, out);
         }
         let packed = triples(diffs, "diffs")?;
         let mut out = vec![[0.0, 0.0, 0.0]; packed.len()];
-        wrap_many(&self.inner, &packed, &mut out).map_err(map_err)?;
+        without_gil(py, || wrap_many(&cell, &packed, &mut out))?;
         out.into_py_any(py)
     }
 
@@ -933,10 +1029,10 @@ impl PyCell {
 /// Takes a sequence of `(i, j)` integer pairs and returns sorted unique
 /// pairs with `i != j`. Ordered pairs `(i, j)` and `(j, i)` are distinct.
 #[pyfunction]
-fn reduce_image_pairs(pairs: Vec<(i32, i32)>) -> PyResult<Vec<(i32, i32)>> {
+fn reduce_image_pairs(py: Python<'_>, pairs: Vec<(i32, i32)>) -> PyResult<Vec<(i32, i32)>> {
     let rows: Vec<[i32; 2]> = pairs.into_iter().map(|(i, j)| [i, j]).collect();
     let mut out = Vec::new();
-    reduce_pairs(&rows, &mut out).map_err(map_err)?;
+    without_gil(py, || reduce_pairs(&rows, &mut out).map(|_| ()))?;
     Ok(out.into_iter().map(|p| (p[0], p[1])).collect())
 }
 

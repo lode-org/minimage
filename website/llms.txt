@@ -1,0 +1,35 @@
+# minimage
+
+> Minimum-image convention for a periodic parallelepiped. The Rust crate is the implementation. The C ABI (`minimage_*`) is the hourglass waist, the same shape as linkcell and readcon-core. C++ is a header-only wrapper over that ABI. Python binds the same kernels and reads host DLPack arrays in place.
+
+Version 0.3.0. Docs: https://lode-org.github.io/minimage/. Source: https://github.com/lode-org/minimage. Rust API: https://docs.rs/minimage. Org catalog: https://lode-org.github.io/.
+
+## Install
+
+- Rust: `cargo add minimage`
+- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage 0.3)`). pkg-config: `pkg-config --cflags --libs minimage`.
+- Python 3.10 or newer: `pip install minimage`. Each release has one abi3 wheel per platform (Linux x86_64 and aarch64 manylinux_2_28, macOS arm64, Windows x86_64). Elsewhere pip builds the sdist, which needs a Rust toolchain.
+
+## Core API
+
+- `Cell` stores lattice vectors `a`, `b`, `c` as the columns of `H` (`r = H s + origin`) and a dump-cell origin. Constructors take orthorhombic edges, column vectors, LAMMPS bound spans plus `xy, xz, yz` tilts, and ASE, CON, or vesin row-major boxes.
+- `displacement(p, q)` is `wrap(q - p)`. Orthorhombic axes fold into `[-L/2, L/2)`. Restricted triclinic cells use the upper-triangular lamda wrap (LAMMPS, HOOMD, OpenMM, GROMACS). `displacement_euclidean` is the exact Voronoi nearest image: Smith's half-altitude test, otherwise the Selling superbasis slicer.
+- Batches: `dist2_many`, `dist2_pairs`, `wrap_many`, `dist2_euclidean_many`, `dist2_euclidean_pairs`, `dist2_euclidean_pairs_warm`, and the 32-bit and 64-bit fixed-point batches (`fixed32_many`, `dist2_many_fixed32`, `dist2_pairs_fixed32`, `fixed_many`, `dist2_many_fixed`, `dist2_pairs_fixed`). Python releases the GIL around those kernels. A DLPack view stays borrowed for the whole kernel and is released only after the GIL is held again.
+- `PartialCell` is a slab, wire, or open cell (some axes periodic). `PeriodicSpace` is a separate N-dimensional product metric: a positive period or an open axis per feature, with row-major batches and periodic lower bounds for tree pruning.
+- `reduce_pairs` (Python: `reduce_image_pairs`) drops self images and duplicate `(i, j)` pairs. Ordered pairs `(i, j)` and `(j, i)` stay distinct.
+- Errors: Rust `Result<_, Error>` (`BadBox`, `BufferSize`, `Empty`, and the image-enumeration variants). C ABI returns `0` or `1` and a thread-local `minimage_last_error()`. C++ throws `minimage::Error`. Python raises `ValueError`, `TypeError`, or `BufferError`.
+- Batch kernels select AVX-512, AVX2, AVX, NEON, or scalar at run time. `MINIMAGE_SIMD` overrides that choice. `simd_path()` returns the name.
+
+## Documentation
+
+- [Home](https://lode-org.github.io/minimage/index.html): what the crate is, and the Diataxis map
+- [Getting started](https://lode-org.github.io/minimage/getting-started.html): install from Cargo, pip, Meson, CMake, or pkg-config
+- [Tutorial](https://lode-org.github.io/minimage/tutorial.html): a wrapped pair (0.64 on a 10-wide box), the sheared LAMMPS dump, and Euclidean nearest image on a hex prism
+- [How-to](https://lode-org.github.io/minimage/howto.html): embed from C (`minimage_*`), C++, Python, and Burn, and cut a release
+- [Explanation](https://lode-org.github.io/minimage/explanation.html): MIC and H, triclinic conventions, Selling reduction, error behaviour, dump bounds, and vesin reduction
+- [Reference](https://lode-org.github.io/minimage/reference.html): `minimage_*` C ABI, the run-time ops table, C++, Rust, Python, and Burn
+- [SIMD paths and dispatch](https://lode-org.github.io/minimage/simd.html): runtime path selection, `MINIMAGE_SIMD`, and bit-identical batches
+
+## Full text
+
+- [llms-full.txt](https://lode-org.github.io/minimage/llms-full.txt): this index, the README, and every `docs/orgmode/*.org` source
