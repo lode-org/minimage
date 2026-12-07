@@ -625,6 +625,32 @@ pub fn array_f64(py: Python<'_>, values: Vec<f64>) -> PyResult<PyObject> {
     )
 }
 
+/// `values` as a uint32 numpy array that owns them.
+pub fn array_u32(py: Python<'_>, values: Vec<u32>) -> PyResult<PyObject> {
+    let n = values.len() as i64;
+    export(
+        py,
+        Holder {
+            data: Data::U32(values),
+            shape: [n, 0],
+            ndim: 1,
+        },
+    )
+}
+
+/// `values` as an int32 numpy array that owns them.
+pub fn array_i32(py: Python<'_>, values: Vec<i32>) -> PyResult<PyObject> {
+    let n = values.len() as i64;
+    export(
+        py,
+        Holder {
+            data: Data::I32(values),
+            shape: [n, 0],
+            ndim: 1,
+        },
+    )
+}
+
 /// `rows` as an `(n, 3)` numpy array that owns them.
 pub fn array_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<PyObject> {
     let n = rows.len() as i64;

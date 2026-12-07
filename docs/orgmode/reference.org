@@ -270,25 +270,53 @@ cached. Details are on [[file:simd.org][SIMD paths and dispatch]].
 
 * Python
 
-Exported module items: =Cell=, =PeriodicSpace=,
-=reduce_image_pairs=, and =__version__=.
+Exported module items: =Cell=, =PartialCell=, =PeriodicSpace=,
+=dist2_ortho_diffs=, =filter_shifted=, =ring_centroid=,
+=pairs_within_images=, =cutoff_exceeds_half_width=, =image_extents=,
+=reduce_image_pairs=, =simd_path=, and =__version__=.
 Array arguments accept any host CPU DLPack producer, read in place when
 contiguous and aligned; array results return a NumPy array (or a list
 when NumPy is absent). Invalid inputs raise =ValueError=, =TypeError=,
 or =BufferError=.
 
+** GIL release and DLPack buffer contract
+
+All batch kernels (=Cell.dist2_many=, =dist2_pairs=, =dist2_shifted_many=,
+=dist2_euclidean_many=, =dist2_euclidean_pairs=,
+=dist2_euclidean_pairs_warm=, =wrap_many=, =fixed_many=, =fixed32_many=,
+=dist2_many_fixed=, =dist2_pairs_fixed=, =dist2_many_fixed32=,
+=dist2_pairs_fixed32=; =PeriodicSpace.wrap_points=, =wrap_differences=,
+=dist2_many=, =dist2_pairs=; module functions =dist2_ortho_diffs=,
+=filter_shifted=, =ring_centroid=, =pairs_within_images=,
+=reduce_image_pairs=) release the Python GIL during Rust computation
+(=Python::allow_threads= on PyO3 0.23; =Python::detach= on PyO3 >= 0.26).
+
+For contiguous aligned CPU DLPack inputs, Rust borrows a shared slice
+into the producer's memory while the GIL is released and drops the
+DLPack capsule guard only after the GIL is reacquired. Callers must not
+concurrently mutate an input array from another thread while a batch
+call is reading it; read-only arrays and concurrent readers on the same
+immutable buffer are safe.
+
 | =Cell= method | Role |
 |---------------+------|
-| =Cell.ortho=, =from_vectors=, =from_lammps_bounds=, =from_ase=, =from_con=, =from_vesin= | Construct a periodic cell |
+| =Cell.ortho=, =from_vectors=, =from_lammps=, =from_lammps_bounds=, =from_ase=, =from_con=, =from_con_box=, =from_con_box_exact=, =from_vesin= | Construct a periodic cell |
+| =h=, =hinv=, =a=, =b=, =c=, =origin=, =widths= | Read-only geometry getters |
 | =is_ortho=, =is_restricted=, =tilts_reduced=, =is_minkowski_reduced=, =fractional_matches_cartesian= | Basis predicates |
 | =reduce_tilts()=, =to_restricted()= | Return a tilt-reduced or restricted-frame =Cell= |
 | =dist2(p, q)=, =displacement(p, q)=, =wrap(diff)= | Single-pair engine wrap |
 | =displacement_euclidean(p, q)=, =dist2_euclidean(p, q)=, =displacement_cartesian(p, q)= | Single-pair Euclidean and 27-image MIC |
-| =dist2_many(p, qs)=, =dist2_pairs(ps, qs)=, =wrap_many(diffs)= | Batched engine MIC |
+| =dist2_many(p, qs)=, =dist2_pairs(ps, qs)=, =dist2_shifted_many(p, qs, shift)=, =wrap_many(diffs)= | Batched engine MIC and shifted distances |
 | =dist2_euclidean_many(p, qs)=, =dist2_euclidean_pairs(ps, qs)= | Batched Euclidean nearest image |
 | =dist2_euclidean_pairs_warm(ps, qs, images=None)= | Distances and updated =int32= shifts across frames |
 | =fixed(r)=, =fixed_many(rs)=, =dist2_fixed(a, b)=, =dist2_many_fixed(p, qs)=, =dist2_pairs_fixed(ps, qs)= | 64-bit fixed-point (=uint64=) |
 | =fixed32(r)=, =fixed32_many(rs)=, =dist2_fixed32(a, b)=, =dist2_many_fixed32(p, qs)=, =dist2_pairs_fixed32(ps, qs)= | 32-bit fixed-point (=uint32=) |
+
+| =PartialCell= method | Role |
+|----------------------+------|
+| =PartialCell.from_ase(cell, periodic)= | Slab (2D), wire (1D), open (0D), or full (3D) cell from rows and 3-bool mask |
+| =periodic_count=, =full()= | Number of periodic axes and optional full 3D =Cell= |
+| =displacement_euclidean(p, q)=, =dist2_euclidean(p, q)= | Nearest-image displacement and squared distance over periodic axes |
 
 | =PeriodicSpace= method | Role |
 |------------------------+------|
@@ -307,7 +335,13 @@ is available.
 
 | Module function | Role |
 |-----------------+------|
+| =dist2_ortho_diffs(dx, dy, dz, bx, by, bz)= | SoA orthorhombic batch wrap |
+| =filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)= | Filter shifted candidate pairs below =cut2=; returns dict of =i, j, shift, dist2, vector= |
+| =ring_centroid(cell, beads, xyz)= | Bead-major ring-polymer centroids wrapped into primary cell |
+| =pairs_within_images(cell, periodic, xyz, cutoff, half=True)= | Enumerate all periodic images within =cutoff=; returns dict of =i, j, shift, d, dist2= |
+| =cutoff_exceeds_half_width(cell, periodic, cutoff)=, =image_extents(cell, periodic, cutoff)= | Multi-image cutoff predicate and per-axis shell extents |
 | =reduce_image_pairs(pairs)= | Drop self images, sort and deduplicate =(i, j)= pairs |
+| =simd_path()= | Active SIMD path (=scalar=, =avx=, =avx2=, =avx512=, or =neon=) |
 
 * Burn (=minimage-burn=)
 
