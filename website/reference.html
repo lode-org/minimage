@@ -932,12 +932,39 @@ cached. Details are on <a href="simd.html">SIMD paths and dispatch</a>.
 <h2 id="org6e36048">Python</h2>
 <div class="outline-text-2" id="text-org6e36048">
 <p>
-Exported module items: <code>Cell</code>, <code>PeriodicSpace</code>,
-<code>reduce_image_pairs</code>, and <code>__version__</code>.
+Exported module items: <code>Cell</code>, <code>PartialCell</code>, <code>PeriodicSpace</code>,
+<code>dist2_ortho_diffs</code>, <code>filter_shifted</code>, <code>ring_centroid</code>,
+<code>pairs_within_images</code>, <code>cutoff_exceeds_half_width</code>, <code>image_extents</code>,
+<code>reduce_image_pairs</code>, <code>simd_path</code>, and <code>__version__</code>.
 Array arguments accept any host CPU DLPack producer, read in place when
 contiguous and aligned; array results return a NumPy array (or a list
 when NumPy is absent). Invalid inputs raise <code>ValueError</code>, <code>TypeError</code>,
 or <code>BufferError</code>.
+</p>
+</div>
+
+<div id="outline-container-orgcfbde4c" class="outline-3">
+<h3 id="orgcfbde4c">GIL release and DLPack buffer contract</h3>
+<div class="outline-text-3" id="text-orgcfbde4c">
+<p>
+All batch kernels (<code>Cell.dist2_many</code>, <code>dist2_pairs</code>, <code>dist2_shifted_many</code>,
+<code>dist2_euclidean_many</code>, <code>dist2_euclidean_pairs</code>,
+<code>dist2_euclidean_pairs_warm</code>, <code>wrap_many</code>, <code>fixed_many</code>, <code>fixed32_many</code>,
+<code>dist2_many_fixed</code>, <code>dist2_pairs_fixed</code>, <code>dist2_many_fixed32</code>,
+<code>dist2_pairs_fixed32</code>; <code>PeriodicSpace.wrap_points</code>, <code>wrap_differences</code>,
+<code>dist2_many</code>, <code>dist2_pairs</code>; module functions <code>dist2_ortho_diffs</code>,
+<code>filter_shifted</code>, <code>ring_centroid</code>, <code>pairs_within_images</code>,
+<code>reduce_image_pairs</code>) release the Python GIL during Rust computation
+(<code>Python::allow_threads</code> on PyO3 0.23; <code>Python::detach</code> on PyO3 &gt;= 0.26).
+</p>
+
+<p>
+For contiguous aligned CPU DLPack inputs, Rust borrows a shared slice
+into the producer's memory while the GIL is released and drops the
+DLPack capsule guard only after the GIL is reacquired. Callers must not
+concurrently mutate an input array from another thread while a batch
+call is reading it; read-only arrays and concurrent readers on the same
+immutable buffer are safe.
 </p>
 
 <table>
@@ -956,8 +983,13 @@ or <code>BufferError</code>.
 </thead>
 <tbody>
 <tr>
-<td class="org-left"><code>Cell.ortho</code>, <code>from_vectors</code>, <code>from_lammps_bounds</code>, <code>from_ase</code>, <code>from_con</code>, <code>from_vesin</code></td>
+<td class="org-left"><code>Cell.ortho</code>, <code>from_vectors</code>, <code>from_lammps</code>, <code>from_lammps_bounds</code>, <code>from_ase</code>, <code>from_con</code>, <code>from_con_box</code>, <code>from_con_box_exact</code>, <code>from_vesin</code></td>
 <td class="org-left">Construct a periodic cell</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>h</code>, <code>hinv</code>, <code>a</code>, <code>b</code>, <code>c</code>, <code>origin</code>, <code>widths</code></td>
+<td class="org-left">Read-only geometry getters</td>
 </tr>
 
 <tr>
@@ -981,8 +1013,8 @@ or <code>BufferError</code>.
 </tr>
 
 <tr>
-<td class="org-left"><code>dist2_many(p, qs)</code>, <code>dist2_pairs(ps, qs)</code>, <code>wrap_many(diffs)</code></td>
-<td class="org-left">Batched engine MIC</td>
+<td class="org-left"><code>dist2_many(p, qs)</code>, <code>dist2_pairs(ps, qs)</code>, <code>dist2_shifted_many(p, qs, shift)</code>, <code>wrap_many(diffs)</code></td>
+<td class="org-left">Batched engine MIC and shifted distances</td>
 </tr>
 
 <tr>
@@ -1003,6 +1035,38 @@ or <code>BufferError</code>.
 <tr>
 <td class="org-left"><code>fixed32(r)</code>, <code>fixed32_many(rs)</code>, <code>dist2_fixed32(a, b)</code>, <code>dist2_many_fixed32(p, qs)</code>, <code>dist2_pairs_fixed32(ps, qs)</code></td>
 <td class="org-left">32-bit fixed-point (<code>uint32</code>)</td>
+</tr>
+</tbody>
+</table>
+
+<table>
+
+
+<colgroup>
+<col  class="org-left">
+
+<col  class="org-left">
+</colgroup>
+<thead>
+<tr>
+<th scope="col" class="org-left"><code>PartialCell</code> method</th>
+<th scope="col" class="org-left">Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="org-left"><code>PartialCell.from_ase(cell, periodic)</code></td>
+<td class="org-left">Slab (2D), wire (1D), open (0D), or full (3D) cell from rows and 3-bool mask</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>periodic_count</code>, <code>full()</code></td>
+<td class="org-left">Number of periodic axes and optional full 3D <code>Cell</code></td>
+</tr>
+
+<tr>
+<td class="org-left"><code>displacement_euclidean(p, q)</code>, <code>dist2_euclidean(p, q)</code></td>
+<td class="org-left">Nearest-image displacement and squared distance over periodic axes</td>
 </tr>
 </tbody>
 </table>
@@ -1082,11 +1146,42 @@ is available.
 </thead>
 <tbody>
 <tr>
+<td class="org-left"><code>dist2_ortho_diffs(dx, dy, dz, bx, by, bz)</code></td>
+<td class="org-left">SoA orthorhombic batch wrap</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)</code></td>
+<td class="org-left">Filter shifted candidate pairs below <code>cut2</code>; returns dict of <code>i, j, shift, dist2, vector</code></td>
+</tr>
+
+<tr>
+<td class="org-left"><code>ring_centroid(cell, beads, xyz)</code></td>
+<td class="org-left">Bead-major ring-polymer centroids wrapped into primary cell</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>pairs_within_images(cell, periodic, xyz, cutoff, half=True)</code></td>
+<td class="org-left">Enumerate all periodic images within <code>cutoff</code>; returns dict of <code>i, j, shift, d, dist2</code></td>
+</tr>
+
+<tr>
+<td class="org-left"><code>cutoff_exceeds_half_width(cell, periodic, cutoff)</code>, <code>image_extents(cell, periodic, cutoff)</code></td>
+<td class="org-left">Multi-image cutoff predicate and per-axis shell extents</td>
+</tr>
+
+<tr>
 <td class="org-left"><code>reduce_image_pairs(pairs)</code></td>
 <td class="org-left">Drop self images, sort and deduplicate <code>(i, j)</code> pairs</td>
 </tr>
+
+<tr>
+<td class="org-left"><code>simd_path()</code></td>
+<td class="org-left">Active SIMD path (<code>scalar</code>, <code>avx</code>, <code>avx2</code>, <code>avx512</code>, or <code>neon</code>)</td>
+</tr>
 </tbody>
 </table>
+</div>
 </div>
 </section>
 
