@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.3.1
+revision = v0.3.3
 depth = 1
 patch_directory = minimage-headers
 

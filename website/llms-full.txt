@@ -115,7 +115,7 @@ As a wrap, Meson exposes `minimage_dep`:
 ```
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.3.1
+revision = v0.3.3
 depth = 1
 
 [provide]
@@ -772,7 +772,7 @@ print(cell.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]))
 #+begin_src text
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.3.1
+revision = v0.3.3
 depth = 1
 
 [provide]
