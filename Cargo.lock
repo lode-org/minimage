@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "minimage"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "mimalloc",
  "sha2",
@@ -136,7 +136,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-python"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "minimage",
  "pyo3",
