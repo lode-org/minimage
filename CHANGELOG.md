@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 0.3.1 - 2026-12-08
+
+### Changed
+
+Migrated Sphinx documentation to Org-mode only.
+
 ## 0.3.0 - 2026-11-29
 
 ### Added
