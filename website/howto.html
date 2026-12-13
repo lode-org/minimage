@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="css/site.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+<script defer src="https://antics-api.turtletech.us/antics.js" data-token="e98b4e38878542a59acaf55a79bd2952"></script>
 </head>
 <body>
 <div id="org-div-home-and-up">
@@ -41,7 +42,7 @@ Every exported C function uses the <code>minimage_</code> prefix. Functions retu
 </p>
 
 <div class="org-src-container">
-<pre class="src src-c">#include "minimage.h"
+<pre class="src src-c"><code>#include "minimage.h"
 #include &lt;stdio.h&gt;
 
 mi_cell box = mi_cell_ortho(10.0, 10.0, 10.0);
@@ -68,7 +69,7 @@ double dr[3] = {0.0, 0.0, 0.0};
 if (minimage_displacement_euclidean(&amp;hex, origin, diag, dr) != 0) {
     fprintf(stderr, "%s\n", minimage_last_error());
 }
-</pre>
+</code></pre>
 </div>
 
 <p>
@@ -85,7 +86,7 @@ exposes <code>minimage_dep</code>. CMake exposes <code>minimage::minimage</code>
 <h2 id="org678c319">Embed from C++</h2>
 <div class="outline-text-2" id="text-org678c319">
 <div class="org-src-container">
-<pre class="src src-cpp">#include "minimage.hpp"
+<pre class="src src-cpp"><code>#include "minimage.hpp"
 
 const minimage::Cell box = minimage::Cell::ortho(10.0, 10.0, 10.0);
 const double d2 = box.dist2({0.2, 0.0, 0.0}, {9.4, 0.0, 0.0});
@@ -98,7 +99,7 @@ const std::array&lt;double, 3&gt; diag = {
     0.49 * (hex.a[2] + hex.b[2] + hex.c[2]),
 };
 const auto dr = hex.displacement_euclidean({0.0, 0.0, 0.0}, diag);
-</pre>
+</code></pre>
 </div>
 
 <p>
@@ -127,7 +128,7 @@ directory to <code>subprojects/packagefiles/minimage-headers</code>).
 </p>
 
 <div class="org-src-container">
-<pre class="src src-c">#include &lt;dlfcn.h&gt;
+<pre class="src src-c"><code>#include &lt;dlfcn.h&gt;
 #include "minimage.h"
 
 void *lib = dlopen("libminimage.so", RTLD_NOW | RTLD_LOCAL);
@@ -154,7 +155,7 @@ if (status == MINIMAGE_STATUS_OK) {
 }
 if (status &lt; 0) { /* a bug in the caller, or a fault in the library */ }
 ops.lattice_free(box);
-</pre>
+</code></pre>
 </div>
 
 <p>
@@ -169,12 +170,12 @@ From C++, <code>minimage_abi.hpp</code> does the same and throws:
 </p>
 
 <div class="org-src-container">
-<pre class="src src-cpp">#include "minimage_abi.hpp"
+<pre class="src src-cpp"><code>#include "minimage_abi.hpp"
 
 const auto lib = minimage::abi::Library::open("libminimage.so");
 const auto box = lib.diagonal({-15.0, -15.0, 15.0}, {true, true, false});
 const minimage::abi::Rows wrapped = box.wrap_diffs(diffs);
-</pre>
+</code></pre>
 </div>
 
 <p>
@@ -188,7 +189,7 @@ cargo and no rustc on <code>PATH</code>, and runs them against a built library.
 <h2 id="orgdeb9d03">Embed from Python</h2>
 <div class="outline-text-2" id="text-orgdeb9d03">
 <div class="org-src-container">
-<pre class="src src-python">import minimage
+<pre class="src src-python"><code>import minimage
 
 cell = minimage.Cell.ortho(10.0, 10.0, 10.0)
 print(cell.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]))
@@ -201,7 +202,7 @@ dr = hex_cell.displacement_euclidean([0.0, 0.0, 0.0], diag)
 d2 = cell.dist2_pairs(ps, qs)        # (n, 3) arrays in, numpy out
 f = cell.fixed_many(positions)       # uint64 (n, 3)
 d2 = cell.dist2_pairs_fixed(f[i], f[j])
-</pre>
+</code></pre>
 </div>
 
 <p>
@@ -225,7 +226,7 @@ Burn needs Rust 1.95. Enable the backend features you need (<code>wgpu</code>,
 </p>
 
 <div class="org-src-container">
-<pre class="src src-rust">use burn_tensor::{DType, Device, DeviceKind};
+<pre class="src src-rust"><code>use burn_tensor::{DType, Device, DeviceKind};
 use minimage_burn::{to_vec, Lattice};
 
 let device = Device::wgpu(DeviceKind::DefaultDevice);
@@ -233,7 +234,7 @@ let lat = Lattice::new(&amp;cell, &amp;device, DType::F32);
 let sp = lat.fractions(&amp;cell, &amp;ps);
 let sq = lat.fractions(&amp;cell, &amp;qs);
 let d2 = to_vec(lat.dist2_pairs_fractional(sp, sq));
-</pre>
+</code></pre>
 </div>
 
 <p>
@@ -248,8 +249,8 @@ on the device is then exact in single or half precision.
 <h2 id="orgc6f940e">pkg-config</h2>
 <div class="outline-text-2" id="text-orgc6f940e">
 <div class="org-src-container">
-<pre class="src src-text">pkg-config --cflags --libs minimage
-</pre>
+<pre class="src src-text"><code>pkg-config --cflags --libs minimage
+</code></pre>
 </div>
 
 <p>
@@ -276,9 +277,9 @@ Install cocogitto, which provides <code>cog bump</code>, and the two Python pack
 </p>
 
 <div class="org-src-container">
-<pre class="src src-sh">cargo install cocogitto --locked
+<pre class="src src-sh"><code>cargo install cocogitto --locked
 python3 -m pip install cogapp towncrier
-</pre>
+</code></pre>
 </div>
 
 <p>
@@ -291,9 +292,9 @@ Bump from a clean checkout of the main branch, then push the commit and the tag.
 </p>
 
 <div class="org-src-container">
-<pre class="src src-sh">cog bump --version 0.3.0
+<pre class="src src-sh"><code>cog bump --version 0.3.0
 git push origin main v0.3.0
-</pre>
+</code></pre>
 </div>
 
 <p>

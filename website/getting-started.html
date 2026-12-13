@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="css/site.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+<script defer src="https://antics-api.turtletech.us/antics.js" data-token="e98b4e38878542a59acaf55a79bd2952"></script>
 </head>
 <body>
 <div id="org-div-home-and-up">
@@ -74,14 +75,14 @@ Pick <strong>one</strong> language.
 <h3 id="org6669900">Rust</h3>
 <div class="outline-text-3" id="text-org6669900">
 <div class="org-src-container">
-<pre class="src src-rust">use minimage::{Cell, Error};
+<pre class="src src-rust"><code>use minimage::{Cell, Error};
 
 fn main() -&gt; Result&lt;(), Error&gt; {
     let sim = Cell::ortho(10.0, 10.0, 10.0)?;
     assert!((sim.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]) - 0.64).abs() &lt; 1e-12);
     Ok(())
 }
-</pre>
+</code></pre>
 </div>
 </div>
 </div>
@@ -97,11 +98,11 @@ builds the sdist, which needs a Rust toolchain.
 </p>
 
 <div class="org-src-container">
-<pre class="src src-python">import minimage
+<pre class="src src-python"><code>import minimage
 
 cell = minimage.Cell.ortho(10.0, 10.0, 10.0)
 print(cell.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]))
-</pre>
+</code></pre>
 </div>
 </div>
 </div>
@@ -110,19 +111,19 @@ print(cell.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]))
 <h3 id="org7fda86c">Meson wrap</h3>
 <div class="outline-text-3" id="text-org7fda86c">
 <div class="org-src-container">
-<pre class="src src-text">[wrap-git]
+<pre class="src src-text"><code>[wrap-git]
 url = https://github.com/lode-org/minimage.git
 revision = v0.3.3
 depth = 1
 
 [provide]
 minimage = minimage_dep
-</pre>
+</code></pre>
 </div>
 
 <div class="org-src-container">
-<pre class="src src-meson">minimage_dep = dependency('minimage', fallback: ['minimage', 'minimage_dep'])
-</pre>
+<pre class="src src-meson"><code>minimage_dep = dependency('minimage', fallback: ['minimage', 'minimage_dep'])
+</code></pre>
 </div>
 </div>
 </div>
@@ -131,16 +132,16 @@ minimage = minimage_dep
 <h3 id="org9c4b926">CMake and pkg-config</h3>
 <div class="outline-text-3" id="text-org9c4b926">
 <div class="org-src-container">
-<pre class="src src-sh">cmake -B build -DCMAKE_INSTALL_PREFIX=$PREFIX
+<pre class="src src-sh"><code>cmake -B build -DCMAKE_INSTALL_PREFIX=$PREFIX
 cmake --build build
 cmake --install build
-</pre>
+</code></pre>
 </div>
 
 <div class="org-src-container">
-<pre class="src src-cmake">find_package(minimage 0.3 REQUIRED)
+<pre class="src src-cmake"><code>find_package(minimage 0.3 REQUIRED)
 target_link_libraries(app PRIVATE minimage::minimage)
-</pre>
+</code></pre>
 </div>
 
 <p>
@@ -148,8 +149,8 @@ With pkg-config after installing via Meson or CMake:
 </p>
 
 <div class="org-src-container">
-<pre class="src src-sh">pkg-config --cflags --libs minimage
-</pre>
+<pre class="src src-sh"><code>pkg-config --cflags --libs minimage
+</code></pre>
 </div>
 
 <p>
