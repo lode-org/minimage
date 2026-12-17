@@ -2,6 +2,20 @@
 
 <!-- towncrier release notes start -->
 
+## 0.3.4 - 2026-12-17
+
+### Fixed
+
+Strict ortho wrap of a finite delta within two box lengths uses exact
+additions when the length is normal and not huge. Other inputs keep the
+fmod fold, so every result stays bit-identical and the tie sign is
+unchanged. Each reduction applies to the running value, and the common
+path does not branch on the sign of the input.
+
+On x86_64 a zero fraction of -0 stays -0. Every other architecture,
+including the Neon lane, uses a floor whose zero fraction is +0. A near
+image of a -0 difference stays +0 on every wrap_many path.
+
 ## 0.3.1 - 2026-12-08
 
 ### Changed
