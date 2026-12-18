@@ -72,7 +72,7 @@ As a wrap, Meson exposes `minimage_dep`:
 ```
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.3.4
+revision = v0.3.5
 depth = 1
 
 [provide]
