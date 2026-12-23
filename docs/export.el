@@ -64,7 +64,20 @@
                                   (org-element-property :post-blank last))
         (org-element-put-property last :post-blank 0)))))
 
+;; Org 9.8 puts the body of a source block into a code element inside the
+;; pre element, Org 9.7 does not. Write it for both, so that the tracked
+;; HTML does not depend on the version of Emacs.
+(defun minimage-src-block-code (text _backend _info)
+  "Return TEXT with the body of its source block in a code element."
+  (if (string-match-p "<pre class=\"src[^>]*><code" text)
+      text
+    (replace-regexp-in-string
+     "</pre>" "</code></pre>"
+     (replace-regexp-in-string "<pre class=\"src[^>]*>" "\\&<code>" text)
+     nil t)))
+
 (setq org-export-with-toc nil
+      org-export-filter-src-block-functions '(minimage-src-block-code)
       org-html-prefer-user-labels t
       org-export-with-section-numbers nil
       org-export-with-author nil
