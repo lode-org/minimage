@@ -830,7 +830,7 @@ Fallible functions return <code>Result&lt;_, Error&gt;</code> with variants
 </tr>
 
 <tr>
-<td class="org-left"><code>Cell::fixed</code>, <code>displacement_fixed</code>, <code>dist2_fixed</code>, <code>fixed32</code>, <code>displacement_fixed32</code>, <code>dist2_fixed32</code></td>
+<td class="org-left"><code>Cell::fixed</code>, <code>fixed_rows</code>, <code>displacement_fixed</code>, <code>dist2_fixed</code>, <code>fixed32</code>, <code>displacement_fixed32</code>, <code>dist2_fixed32</code></td>
 <td class="org-left">64-bit and 32-bit fixed-point fractional wraps</td>
 </tr>
 
@@ -1237,6 +1237,11 @@ is available.
 <tr>
 <td class="org-left"><code>rows_tensor</code>, <code>to_vec</code></td>
 <td class="org-left">Convert row slices and read back rank-one <code>f64</code> tensors</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>try_to_vec</code></td>
+<td class="org-left">As <code>to_vec</code>, with the error of a device that fails or of a quantized tensor</td>
 </tr>
 </tbody>
 </table>

@@ -115,7 +115,7 @@ As a wrap, Meson exposes `minimage_dep`:
 ```
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.3.3
+revision = v0.3.5
 depth = 1
 
 [provide]
@@ -772,7 +772,7 @@ print(cell.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]))
 #+begin_src text
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.3.3
+revision = v0.3.5
 depth = 1
 
 [provide]
@@ -1360,7 +1360,7 @@ Fallible functions return =Result<_, Error>= with variants
 | =Cell::displacement_cartesian=, =fractional_matches_cartesian=, =displacement_euclidean=, =dist2_euclidean= | 27-image check and exact Selling-superbasis Euclidean MIC |
 | =Cell::reduce_tilts=, =Cell::to_restricted= | Unimodular tilt reduction and restricted-frame rotation |
 | =minkowski_reduce=, =is_minkowski_reduced= | 3D Minkowski basis reduction and predicate |
-| =Cell::fixed=, =displacement_fixed=, =dist2_fixed=, =fixed32=, =displacement_fixed32=, =dist2_fixed32= | 64-bit and 32-bit fixed-point fractional wraps |
+| =Cell::fixed=, =fixed_rows=, =displacement_fixed=, =dist2_fixed=, =fixed32=, =displacement_fixed32=, =dist2_fixed32= | 64-bit and 32-bit fixed-point fractional wraps |
 | =wrap_many=, =dist2_many=, =dist2_pairs=, =dist2_ortho_diffs= | Batched engine MIC wraps and squared distances |
 | =wrap_ortho_half_strict= | Scalar wrap into the closed interval =[-L/2, L/2]=; NaN on invalid input |
 | =dist2_euclidean_many=, =dist2_euclidean_pairs=, =dist2_euclidean_pairs_warm= | Batched and warm-started Euclidean nearest-image distances |
@@ -1485,6 +1485,7 @@ is available.
 | =Lattice::wrap=, =dist2_pairs=, =dist2_many= | Cartesian rows |
 | =Lattice::displacement_fractional=, =dist2_pairs_fractional=, =dist2_many_fractional= | Fraction rows, exact wrap |
 | =rows_tensor=, =to_vec= | Convert row slices and read back rank-one =f64= tensors |
+| =try_to_vec= | As =to_vec=, with the error of a device that fails or of a quantized tensor |
 
 ----- docs/orgmode/setup.org -----
 #+options: toc:nil num:nil html-style:nil html-scripts:nil title:nil ^:nil
