@@ -41,8 +41,8 @@ const SMALL_SCALE: f64 = 18_446_744_073_709_551_616.0;
 #[inline]
 pub fn wrap_ortho_half_strict(delta: f64, length: f64) -> f64 {
     // `2 * length` and `length / 2` are exact for every length in this window.
-    const MAX_FAST_LENGTH: f64 = f64::from_bits(0x7fdfffffffffffff);
-    if length >= SMALL_LENGTH && length <= MAX_FAST_LENGTH && delta.abs() <= length + length {
+    const MAX_FAST_LENGTH: f64 = f64::MAX / 2.0;
+    if (SMALL_LENGTH..=MAX_FAST_LENGTH).contains(&length) && delta.abs() <= length + length {
         let down = mask_length(delta > length, length);
         let up = mask_length(delta < -length, length);
         let mut wrapped = (delta - down) + up;

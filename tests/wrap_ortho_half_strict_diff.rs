@@ -174,7 +174,7 @@ fn differential_matches_main_body() {
     ];
 
     for &length in &lengths {
-        if !(length > 0.0) || !length.is_finite() {
+        if !length.is_finite() || length <= 0.0 {
             check(1.0, length, &mut fails);
             check(0.0, length, &mut fails);
             check(-0.0, length, &mut fails);
@@ -258,7 +258,7 @@ fn differential_matches_main_body() {
         }
     }
 
-    let mut rng = Rng(0x1234_5678_9abc_def);
+    let mut rng = Rng(0x0123_4567_89ab_cdef);
     let randoms = 10_000_000u64;
     for i in 0..randoms {
         let kind = i % 5;
@@ -284,7 +284,7 @@ fn differential_matches_main_body() {
         } else if kind == 2 {
             let mut length = f64::from_bits((1023u64 << 52) | (rng.next() & ((1u64 << 52) - 1)));
             let shift = (rng.next() % 400) as i32 - 200;
-            length = length * (2.0f64).powi(shift);
+            length *= (2.0f64).powi(shift);
             let k = (rng.next() % 17) as i32 - 8;
             let mut delta = (k as f64 + 0.5) * length;
             let steps = rng.next() % 5;
