@@ -875,6 +875,7 @@ mod tests {
                 for (r, got) in rs.iter().zip(&out) {
                     assert_eq!(*got, cell.fixed(*r));
                 }
+                assert_eq!(cell.fixed_rows(&rs), out);
             }
         }
     }

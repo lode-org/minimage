@@ -698,6 +698,28 @@ impl Cell {
         self.fold().fixed(r)
     }
 
+    /// [`Self::fixed`] of every position of `rs`, in a new vector.
+    ///
+    /// The kernel is that of [`fixed_many`](crate::fixed_many), which writes
+    /// into a slice of the caller.
+    ///
+    /// ```
+    /// use minimage::Cell;
+    ///
+    /// # fn main() -> Result<(), minimage::Error> {
+    /// let cell = Cell::ortho(10.0, 10.0, 10.0)?;
+    /// let rows = [[0.2, 0.0, 0.0], [9.4, 0.0, 0.0]];
+    /// let fixed = cell.fixed_rows(&rows);
+    /// assert_eq!(fixed, [cell.fixed(rows[0]), cell.fixed(rows[1])]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn fixed_rows(&self, rs: &[[f64; 3]]) -> Vec<[u64; 3]> {
+        let mut out = vec![[0; 3]; rs.len()];
+        crate::fixed::fixed_many(&self.fold(), rs, &mut out);
+        out
+    }
+
     /// Lamda coefficients: the edges and tilts from `h`, the reciprocals
     /// stored.
     #[inline(always)]
