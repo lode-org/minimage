@@ -114,7 +114,7 @@ fn assert_batch_send_sync() {
 
 // `Borrowed` holds the producer pointer. Its `Drop` calls the DLPack
 // deleter, which may run Python, so the guard must stay `!Send` and must
-// not cross `allow_threads`. Inference of `_` fails when `Borrowed: Send`.
+// not cross `Python::detach`. Inference of `_` fails when `Borrowed: Send`.
 const _: fn() = || {
     trait AmbiguousIfImpl<A> {
         fn some_item() {}
@@ -128,24 +128,22 @@ const _: fn() = || {
 
 /// Run `kernel` without the GIL.
 ///
-/// `python/Cargo.toml` pins PyO3 0.23. `Python::allow_threads` is the
-/// 0.23 name; `Python::detach` replaces it in 0.26 and is not available
-/// here. On 0.23 `Ungil` is every `Send` type, and `allow_threads` is not
-/// deprecated.
+/// `Python::detach` takes a closure and a result that are `Ungil`, which is
+/// every `Send` type as long as PyO3 is built without its `nightly` feature.
 ///
 /// A `dlpack::Rows::View` or `FlatRows::View` is a shared slice of `f64`,
 /// `u32`, or `u64` (`Send + Sync`). The `dlpack::Borrowed` behind that
 /// slice is `!Send`. Leave the borrow in the caller so it outlives
 /// `kernel`, and drop it only after this function returns.
-/// `allow_threads` reacquires the GIL before returning, including when
-/// `kernel` panics, so that deleter runs with the GIL held.
+/// `detach` reacquires the GIL before returning, including when `kernel`
+/// panics, so that deleter runs with the GIL held.
 fn without_gil<T, F>(py: Python<'_>, kernel: F) -> PyResult<T>
 where
     F: Send + FnOnce() -> Result<T, minimage::Error>,
     T: Send,
 {
     assert_batch_send_sync();
-    py.allow_threads(kernel).map_err(map_err)
+    py.detach(kernel).map_err(map_err)
 }
 
 fn fixed_triple(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<[u64; 3]> {
@@ -218,7 +216,7 @@ fn fixed32_triples(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<Vec<[u32; 3]>
         .collect()
 }
 
-fn out_rows_u32(py: Python<'_>, rows: Vec<[u32; 3]>) -> PyResult<PyObject> {
+fn out_rows_u32(py: Python<'_>, rows: Vec<[u32; 3]>) -> PyResult<Py<PyAny>> {
     if dlpack::have_numpy(py) {
         dlpack::array_rows_u32(py, rows)
     } else {
@@ -227,7 +225,7 @@ fn out_rows_u32(py: Python<'_>, rows: Vec<[u32; 3]>) -> PyResult<PyObject> {
 }
 
 /// A numpy array when numpy is present, else a list.
-fn out_f64(py: Python<'_>, values: Vec<f64>) -> PyResult<PyObject> {
+fn out_f64(py: Python<'_>, values: Vec<f64>) -> PyResult<Py<PyAny>> {
     if dlpack::have_numpy(py) {
         dlpack::array_f64(py, values)
     } else {
@@ -235,7 +233,7 @@ fn out_f64(py: Python<'_>, values: Vec<f64>) -> PyResult<PyObject> {
     }
 }
 
-fn out_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<PyObject> {
+fn out_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<Py<PyAny>> {
     if dlpack::have_numpy(py) {
         dlpack::array_rows_f64(py, rows)
     } else {
@@ -243,7 +241,7 @@ fn out_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<PyObject> {
     }
 }
 
-fn out_rows_u64(py: Python<'_>, rows: Vec<[u64; 3]>) -> PyResult<PyObject> {
+fn out_rows_u64(py: Python<'_>, rows: Vec<[u64; 3]>) -> PyResult<Py<PyAny>> {
     if dlpack::have_numpy(py) {
         dlpack::array_rows_u64(py, rows)
     } else {
@@ -501,7 +499,7 @@ impl PyPeriodicSpace {
         py: Python<'_>,
         left: &Bound<'_, PyAny>,
         right: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let borrowed_left = dlpack::borrow(left)?;
         let borrowed_right = dlpack::borrow(right)?;
         let (left, count) = match &borrowed_left {
@@ -703,7 +701,7 @@ impl PyCell {
         p: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
         shift: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let p = triple(p, "p")?;
         let shift = triple(shift, "shift")?;
         let cell = self.inner;
@@ -806,7 +804,7 @@ impl PyCell {
         py: Python<'_>,
         p: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let p = triple(p, "p")?;
         let cell = self.inner;
         if let Some(b) = dlpack::borrow(qs)? {
@@ -829,7 +827,7 @@ impl PyCell {
         py: Python<'_>,
         ps: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let bp = dlpack::borrow(ps)?;
         let bq = dlpack::borrow(qs)?;
         let array = bp.is_some() || bq.is_some();
@@ -862,7 +860,7 @@ impl PyCell {
         py: Python<'_>,
         p: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let p = triple(p, "p")?;
         let cell = self.inner;
         if let Some(b) = dlpack::borrow(qs)? {
@@ -885,7 +883,7 @@ impl PyCell {
         py: Python<'_>,
         ps: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let bp = dlpack::borrow(ps)?;
         let bq = dlpack::borrow(qs)?;
         let array = bp.is_some() || bq.is_some();
@@ -922,7 +920,7 @@ impl PyCell {
         ps: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
         images: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<(PyObject, PyObject)> {
+    ) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
         let bp = dlpack::borrow(ps)?;
         let bq = dlpack::borrow(qs)?;
         let rp = match &bp {
@@ -983,7 +981,7 @@ impl PyCell {
     }
 
     /// 32-bit fixed-point fractions of each row, as uint32.
-    fn fixed32_many(&self, py: Python<'_>, rs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    fn fixed32_many(&self, py: Python<'_>, rs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let cell = self.inner;
         if let Some(b) = dlpack::borrow(rs)? {
             let rows = b.rows_f64("rs")?;
@@ -1012,7 +1010,7 @@ impl PyCell {
         py: Python<'_>,
         p: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let p = fixed32_triple(p, "p")?;
         let cell = self.inner;
         if let Some(b) = dlpack::borrow(qs)? {
@@ -1035,7 +1033,7 @@ impl PyCell {
         py: Python<'_>,
         ps: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let bp = dlpack::borrow(ps)?;
         let bq = dlpack::borrow(qs)?;
         let array = bp.is_some() || bq.is_some();
@@ -1067,7 +1065,7 @@ impl PyCell {
     }
 
     /// Fixed-point fractional coordinates of each row, as uint64.
-    fn fixed_many(&self, py: Python<'_>, rs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    fn fixed_many(&self, py: Python<'_>, rs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let cell = self.inner;
         if let Some(b) = dlpack::borrow(rs)? {
             let rows = b.rows_f64("rs")?;
@@ -1096,7 +1094,7 @@ impl PyCell {
         py: Python<'_>,
         p: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let p = fixed_triple(p, "p")?;
         let cell = self.inner;
         if let Some(b) = dlpack::borrow(qs)? {
@@ -1119,7 +1117,7 @@ impl PyCell {
         py: Python<'_>,
         ps: &Bound<'_, PyAny>,
         qs: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let bp = dlpack::borrow(ps)?;
         let bq = dlpack::borrow(qs)?;
         let array = bp.is_some() || bq.is_some();
@@ -1232,7 +1230,7 @@ impl PyCell {
     /// Accepts any host CPU DLPack producer (`float64` or `float32`) or
     /// nested Python sequences. Returns an `(N, 3)` `float64` NumPy array
     /// for array inputs, or a Python list otherwise.
-    fn wrap_many(&self, py: Python<'_>, diffs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    fn wrap_many(&self, py: Python<'_>, diffs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let cell = self.inner;
         if let Some(b) = dlpack::borrow(diffs)? {
             let rows = b.rows_f64("diffs")?;
@@ -1273,7 +1271,7 @@ fn dist2_ortho_diffs(
     bx: f64,
     by: f64,
     bz: f64,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let array =
         dx.hasattr("__dlpack__")? || dy.hasattr("__dlpack__")? || dz.hasattr("__dlpack__")?;
     let dx = vec_f64(dx, "dx")?;
@@ -1308,7 +1306,7 @@ fn filter_shifted(
     shift: &Bound<'_, PyAny>,
     cut2: f64,
     want_vector: bool,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let ii = vec_u32(ii, "ii")?;
     let jj = vec_u32(jj, "jj")?;
     let shift = i32_triples(shift, "shift")?;
@@ -1361,7 +1359,7 @@ fn ring_centroid(
     cell: &PyCell,
     beads: usize,
     xyz: &Bound<'_, PyAny>,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let inner = cell.inner;
     if let Some(b) = dlpack::borrow(xyz)? {
         let rows = b.rows_f64("xyz")?;
@@ -1387,7 +1385,7 @@ fn pairs_within_images(
     xyz: &Bound<'_, PyAny>,
     cutoff: f64,
     half: bool,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let periodic = bool3(periodic, "periodic")?;
     let inner = cell.inner;
     let mut pairs = Vec::new();

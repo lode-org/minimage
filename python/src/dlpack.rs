@@ -491,11 +491,11 @@ impl Exported {
     fn __dlpack__(
         &mut self,
         py: Python<'_>,
-        stream: Option<PyObject>,
+        stream: Option<Py<PyAny>>,
         max_version: Option<(u32, u32)>,
         dl_device: Option<(i32, i32)>,
         copy: Option<bool>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let _ = (stream, copy);
         if let Some((kind, _)) = dl_device {
             if kind != KDL_CPU {
@@ -557,7 +557,7 @@ impl Exported {
                     delete_versioned(managed);
                     return Err(PyErr::fetch(py));
                 }
-                return Ok(PyObject::from_owned_ptr(py, capsule));
+                return Ok(Bound::from_owned_ptr(py, capsule).unbind());
             }
         }
         let managed = Box::into_raw(Box::new(DLManagedTensor {
@@ -576,7 +576,7 @@ impl Exported {
                 delete_managed(managed);
                 return Err(PyErr::fetch(py));
             }
-            Ok(PyObject::from_owned_ptr(py, capsule))
+            Ok(Bound::from_owned_ptr(py, capsule).unbind())
         }
     }
 
@@ -590,7 +590,7 @@ pub fn have_numpy(py: Python<'_>) -> bool {
     py.import("numpy").is_ok()
 }
 
-fn export(py: Python<'_>, holder: Holder) -> PyResult<PyObject> {
+fn export(py: Python<'_>, holder: Holder) -> PyResult<Py<PyAny>> {
     let exported = Py::new(
         py,
         Exported {
@@ -613,7 +613,7 @@ fn flatten<T>(rows: Vec<[T; 3]>) -> Vec<T> {
 }
 
 /// `values` as a numpy array that owns them.
-pub fn array_f64(py: Python<'_>, values: Vec<f64>) -> PyResult<PyObject> {
+pub fn array_f64(py: Python<'_>, values: Vec<f64>) -> PyResult<Py<PyAny>> {
     let n = values.len() as i64;
     export(
         py,
@@ -626,7 +626,7 @@ pub fn array_f64(py: Python<'_>, values: Vec<f64>) -> PyResult<PyObject> {
 }
 
 /// `values` as a uint32 numpy array that owns them.
-pub fn array_u32(py: Python<'_>, values: Vec<u32>) -> PyResult<PyObject> {
+pub fn array_u32(py: Python<'_>, values: Vec<u32>) -> PyResult<Py<PyAny>> {
     let n = values.len() as i64;
     export(
         py,
@@ -639,7 +639,7 @@ pub fn array_u32(py: Python<'_>, values: Vec<u32>) -> PyResult<PyObject> {
 }
 
 /// `values` as an int32 numpy array that owns them.
-pub fn array_i32(py: Python<'_>, values: Vec<i32>) -> PyResult<PyObject> {
+pub fn array_i32(py: Python<'_>, values: Vec<i32>) -> PyResult<Py<PyAny>> {
     let n = values.len() as i64;
     export(
         py,
@@ -652,7 +652,7 @@ pub fn array_i32(py: Python<'_>, values: Vec<i32>) -> PyResult<PyObject> {
 }
 
 /// `rows` as an `(n, 3)` numpy array that owns them.
-pub fn array_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<PyObject> {
+pub fn array_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<Py<PyAny>> {
     let n = rows.len() as i64;
     export(
         py,
@@ -665,7 +665,7 @@ pub fn array_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<PyObject>
 }
 
 /// `rows` as an `(n, 3)` uint32 numpy array that owns them.
-pub fn array_rows_u32(py: Python<'_>, rows: Vec<[u32; 3]>) -> PyResult<PyObject> {
+pub fn array_rows_u32(py: Python<'_>, rows: Vec<[u32; 3]>) -> PyResult<Py<PyAny>> {
     let n = rows.len() as i64;
     export(
         py,
@@ -678,7 +678,7 @@ pub fn array_rows_u32(py: Python<'_>, rows: Vec<[u32; 3]>) -> PyResult<PyObject>
 }
 
 /// `rows` as an `(n, 3)` int32 numpy array that owns them.
-pub fn array_rows_i32(py: Python<'_>, rows: Vec<[i32; 3]>) -> PyResult<PyObject> {
+pub fn array_rows_i32(py: Python<'_>, rows: Vec<[i32; 3]>) -> PyResult<Py<PyAny>> {
     let n = rows.len() as i64;
     export(
         py,
@@ -691,7 +691,7 @@ pub fn array_rows_i32(py: Python<'_>, rows: Vec<[i32; 3]>) -> PyResult<PyObject>
 }
 
 /// `rows` as an `(n, 3)` uint64 numpy array that owns them.
-pub fn array_rows_u64(py: Python<'_>, rows: Vec<[u64; 3]>) -> PyResult<PyObject> {
+pub fn array_rows_u64(py: Python<'_>, rows: Vec<[u64; 3]>) -> PyResult<Py<PyAny>> {
     let n = rows.len() as i64;
     export(
         py,
