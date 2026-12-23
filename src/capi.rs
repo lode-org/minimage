@@ -3,7 +3,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::cell::{Cell as StdCell, RefCell};
-use std::ffi::{c_char, c_int, CString};
+use std::ffi::{c_char, c_int};
 use std::ops::ControlFlow;
 use std::ptr;
 use std::slice;
@@ -86,7 +86,8 @@ impl mi_cell {
 /// an `mi_cell`. seams calls `minimage_dist2` once per pair with the same
 /// twelve doubles, so one lookup finds the inverse and the frame.
 struct State {
-    error: RefCell<Option<CString>>,
+    /// Text of the last error with its closing NUL, or nothing.
+    error: RefCell<Vec<u8>>,
     /// `error` holds a message. A success clears it only when set.
     failed: StdCell<bool>,
     cell: RefCell<Option<([f64; 12], Cell)>>,
@@ -95,7 +96,7 @@ struct State {
 thread_local! {
     static STATE: State = const {
         State {
-            error: RefCell::new(None),
+            error: RefCell::new(Vec::new()),
             failed: StdCell::new(false),
             cell: RefCell::new(None),
         }
@@ -121,11 +122,11 @@ fn same_key(a: &[f64; 12], b: &[f64; 12]) -> bool {
 }
 
 fn set_error(msg: &str) {
-    let cstr = CString::new(msg).unwrap_or_else(|_| {
-        CString::new("error message contained NUL").expect("fallback has no NUL")
-    });
     STATE.with(|st| {
-        *st.error.borrow_mut() = Some(cstr);
+        let mut text = st.error.borrow_mut();
+        text.clear();
+        text.extend_from_slice(msg.as_bytes());
+        text.push(0);
         st.failed.set(true);
     });
 }
@@ -138,7 +139,7 @@ fn clear_error() {
 #[inline(always)]
 fn clear_in(st: &State) {
     if st.failed.get() {
-        st.error.borrow_mut().take();
+        st.error.borrow_mut().clear();
         st.failed.set(false);
     }
 }
@@ -190,11 +191,12 @@ fn with_cell<R>(simbox: *const mi_cell, f: impl FnOnce(&Cell) -> R) -> Result<R,
 #[no_mangle]
 pub extern "C" fn minimage_last_error() -> *const c_char {
     STATE.with(|st| {
-        st.error
-            .borrow()
-            .as_ref()
-            .map(|s| s.as_ptr())
-            .unwrap_or(ptr::null())
+        let text = st.error.borrow();
+        if text.is_empty() {
+            ptr::null()
+        } else {
+            text.as_ptr().cast()
+        }
     })
 }
 
