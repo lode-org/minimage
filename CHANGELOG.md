@@ -2,6 +2,22 @@
 
 <!-- towncrier release notes start -->
 
+## 0.3.6 - 2026-12-23
+
+### Added
+
+`Cell::fixed_rows` returns the fixed-point coordinates of many positions in a new vector. `fixed_many` runs the same kernel into a slice of the caller and returns an error for a slice of another length.
+
+`minimage_burn::try_to_vec` returns the error of a tensor that cannot be read back, for example of a quantized one. `to_vec` panics for such a tensor.
+
+### Fixed
+
+The Python package compiles with PyO3 0.30. The binding named the type `PyObject`, which that version no longer has, so 0.3.4 and 0.3.5 have no wheels on PyPI.
+
+The crate compiles with Rust 1.70, as its manifest says. `wrap_ortho_half_strict` had a constant that needs Rust 1.83 since 0.3.4.
+
+`filter_shifted` takes every cell shift of a box that is not orthorhombic. A component of `i32::MIN` led to an index outside the table of the products `H S` and ended the program that called `minimage_filter_shifted`.
+
 ## 0.3.5 - 2026-12-17
 
 ### Fixed

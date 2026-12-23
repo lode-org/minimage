@@ -1,1 +1,0 @@
-`Cell::fixed_rows` returns the fixed-point coordinates of many positions in a new vector. `fixed_many` runs the same kernel into a slice of the caller and returns an error for a slice of another length.
