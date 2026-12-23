@@ -34,7 +34,7 @@
 //! wrap to `+1/2` where `minimage` keeps `-1/2`; the squared distance is
 //! the same.
 
-use burn_tensor::{DType, Device, Tensor, TensorData};
+use burn_tensor::{DType, Device, Tensor, TensorData, TensorReadError};
 use minimage::Cell;
 
 /// One cell's `H` and `Hinv`, transposed for row vectors, on a device.
@@ -77,10 +77,9 @@ impl Lattice {
     /// A far position keeps its digits; folding on a single-precision
     /// device would not.
     pub fn fractions(&self, cell: &Cell, rows: &[[f64; 3]]) -> Tensor<2> {
-        let mut fixed = vec![[0u64; 3]; rows.len()];
-        minimage::fixed_many(cell, rows, &mut fixed).expect("one output per row");
         let scale = 1.0 / 18_446_744_073_709_551_616.0;
-        let flat: Vec<f64> = fixed
+        let flat: Vec<f64> = cell
+            .fixed_rows(rows)
             .iter()
             .flatten()
             .map(|&u| (u >> 12) as f64 * (scale * 4096.0))
@@ -148,14 +147,22 @@ pub fn rows_tensor(rows: &[[f64; 3]], device: &Device, dtype: DType) -> Tensor<2
 
 /// A rank-one tensor read back as `f64` values.
 ///
+/// # Errors
+///
+/// Returns the [`TensorReadError`] of `burn_tensor` if the device fails to
+/// compute `t` or to hand over its data, and for a quantized `t`, whose
+/// data has no conversion to `f64`.
+pub fn try_to_vec(t: Tensor<1>) -> Result<Vec<f64>, TensorReadError> {
+    t.try_into_vec_as::<f64>()
+}
+
+/// [`try_to_vec`] for a caller that has nothing to do about a failure.
+///
 /// # Panics
 ///
-/// Panics if the tensor's data cannot be converted to `f64`.
+/// Panics where [`try_to_vec`] returns an error.
 pub fn to_vec(t: Tensor<1>) -> Vec<f64> {
-    t.into_data()
-        .convert::<f64>()
-        .try_to_vec::<f64>()
-        .expect("a float tensor converts to f64")
+    try_to_vec(t).unwrap_or_else(|err| panic!("tensor `t` cannot be read back: {err}"))
 }
 
 fn norm2(x: Tensor<2>) -> Tensor<1> {
@@ -166,6 +173,7 @@ fn norm2(x: Tensor<2>) -> Tensor<1> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use burn_tensor::quantization::QuantScheme;
 
     fn cells() -> Vec<Cell> {
         vec![
@@ -302,6 +310,19 @@ mod tests {
                 worst(&direct, &want)
             );
         }
+    }
+
+    #[test]
+    fn a_quantized_tensor_is_an_error_to_read_back() {
+        let values = vec![0.5f32, -1.0, 2.0, 0.25];
+        let data = TensorData::new(values, [4]);
+        let t = Tensor::<1>::from_data(data, (&Device::flex(), DType::F32));
+        assert_eq!(try_to_vec(t.clone()).unwrap(), [0.5, -1.0, 2.0, 0.25]);
+        let quantized = t.quantize_dynamic(&QuantScheme::default());
+        assert!(matches!(
+            try_to_vec(quantized),
+            Err(TensorReadError::Data(_))
+        ));
     }
 
     #[test]
