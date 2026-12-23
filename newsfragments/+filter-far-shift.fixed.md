@@ -1,0 +1,1 @@
+`filter_shifted` takes every cell shift of a box that is not orthorhombic. A component of `i32::MIN` led to an index outside the table of the products `H S` and ended the program that called `minimage_filter_shifted`.

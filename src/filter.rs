@@ -95,61 +95,58 @@ pub fn filter_shifted(
     if n == 0 {
         return Ok(());
     }
-    let widths = cell.widths();
-    let h = cell.h();
-    let table = if cell.is_ortho() {
-        None
+    if cell.is_ortho() {
+        let widths = cell.widths();
+        filter_runs(xyz, ii, jj, shift, cut2, want_vector, out, |s| {
+            [
+                f64::from(s[0]) * widths[0],
+                f64::from(s[1]) * widths[1],
+                f64::from(s[2]) * widths[2],
+            ]
+        })
     } else {
-        Some(shift_table(h))
-    };
-    filter_runs(
-        xyz,
-        ii,
-        jj,
-        shift,
-        cut2,
-        want_vector,
-        out,
-        widths,
-        cell.is_ortho(),
-        table.as_deref(),
-        h,
-    )
+        let table = shift_table(cell);
+        filter_runs(xyz, ii, jj, shift, cut2, want_vector, out, |s| {
+            if s.iter().all(|c| (-SHIFT_MAX..=SHIFT_MAX).contains(c)) {
+                table[shift_slot(s)]
+            } else {
+                cell.lattice_shift(s[0], s[1], s[2])
+            }
+        })
+    }
 }
 
 const SHIFT_MAX: i32 = 3;
 
-fn shift_table(h: [[f64; 3]; 3]) -> Vec<[f64; 3]> {
+/// `H S` of every shift whose components lie in `[-SHIFT_MAX, SHIFT_MAX]`,
+/// in the order of [`shift_slot`].
+fn shift_table(cell: &Cell) -> Vec<[f64; 3]> {
     let n = (2 * SHIFT_MAX + 1) as usize;
     let mut table = vec![[0.0; 3]; n * n * n];
     for sx in -SHIFT_MAX..=SHIFT_MAX {
         for sy in -SHIFT_MAX..=SHIFT_MAX {
             for sz in -SHIFT_MAX..=SHIFT_MAX {
-                let fa = f64::from(sx);
-                let fb = f64::from(sy);
-                let fc = f64::from(sz);
-                table[shift_slot(sx, sy, sz)] = [
-                    fa * h[0][0] + fb * h[1][0] + fc * h[2][0],
-                    fa * h[0][1] + fb * h[1][1] + fc * h[2][1],
-                    fa * h[0][2] + fb * h[1][2] + fc * h[2][2],
-                ];
+                table[shift_slot([sx, sy, sz])] = cell.lattice_shift(sx, sy, sz);
             }
         }
     }
     table
 }
 
-fn shift_slot(sx: i32, sy: i32, sz: i32) -> usize {
+/// Slot of `s` in [`shift_table`]. Every component lies in
+/// `[-SHIFT_MAX, SHIFT_MAX]`.
+fn shift_slot(s: [i32; 3]) -> usize {
     let n = (2 * SHIFT_MAX + 1) as usize;
-    let x = (sx + SHIFT_MAX) as usize;
-    let y = (sy + SHIFT_MAX) as usize;
-    let z = (sz + SHIFT_MAX) as usize;
+    let x = (s[0] + SHIFT_MAX) as usize;
+    let y = (s[1] + SHIFT_MAX) as usize;
+    let z = (s[2] + SHIFT_MAX) as usize;
     (z * n + y) * n + x
 }
 
-/// One source stays in registers for its run. An orthorhombic box scales
-/// `S` by the three widths. Any other box loads `H S` from the 7³ table
-/// when every component lies in `[-3, 3]`.
+/// One source stays in registers for its run. `offset` gives the Cartesian
+/// vector of a shift: an orthorhombic box scales `S` by the three widths,
+/// any other box loads `H S` from the 7³ table when every component lies in
+/// `[-3, 3]`.
 #[allow(clippy::too_many_arguments)]
 fn filter_runs(
     xyz: &[[f64; 3]],
@@ -159,10 +156,7 @@ fn filter_runs(
     cut2: f64,
     want_vector: bool,
     out: &mut FilterOut,
-    widths: [f64; 3],
-    ortho: bool,
-    table: Option<&[[f64; 3]]>,
-    h: [[f64; 3]; 3],
+    offset: impl Fn([i32; 3]) -> [f64; 3],
 ) -> Result<(), Error> {
     let n = ii.len();
     let natoms = xyz.len();
@@ -181,25 +175,7 @@ fn filter_runs(
             // The index was checked. The load is the whole cost of a candidate.
             let q = unsafe { *xyz.get_unchecked(j) };
             let s = unsafe { *shift.get_unchecked(k) };
-            let t = if ortho {
-                [
-                    f64::from(s[0]) * widths[0],
-                    f64::from(s[1]) * widths[1],
-                    f64::from(s[2]) * widths[2],
-                ]
-            } else if s[0].abs() <= SHIFT_MAX && s[1].abs() <= SHIFT_MAX && s[2].abs() <= SHIFT_MAX
-            {
-                table.unwrap()[shift_slot(s[0], s[1], s[2])]
-            } else {
-                let fa = f64::from(s[0]);
-                let fb = f64::from(s[1]);
-                let fc = f64::from(s[2]);
-                [
-                    fa * h[0][0] + fb * h[1][0] + fc * h[2][0],
-                    fa * h[0][1] + fb * h[1][1] + fc * h[2][1],
-                    fa * h[0][2] + fb * h[1][2] + fc * h[2][2],
-                ]
-            };
+            let t = offset(s);
             let dx = q[0] + t[0] - p[0];
             let dy = q[1] + t[1] - p[1];
             let dz = q[2] + t[2] - p[2];
@@ -308,6 +284,48 @@ mod tests {
         assert_eq!(out.j, vec![1]);
         assert!((out.dist2[0] - 0.64).abs() < 1e-12);
         assert!((out.vector[0][0] + 0.8).abs() < 1e-12);
+    }
+
+    #[test]
+    fn filter_takes_every_shift_of_a_sheared_box() {
+        let cell = Cell::from_vectors(
+            [10.0, 0.0, 0.0],
+            [3.0, 9.0, 0.0],
+            [1.0, -2.0, 8.0],
+            [0.0; 3],
+        )
+        .unwrap();
+        let xyz = [[0.5, 0.25, 0.75], [1.0, 2.0, 3.0]];
+        let shift = [
+            [0, 0, 0],
+            [3, -3, 3],
+            [4, 0, 0],
+            [0, -5, 2],
+            [i32::MIN, 0, 0],
+            [0, i32::MAX, i32::MIN],
+        ];
+        let ii = [0; 6];
+        let jj = [1; 6];
+        let mut out = FilterOut::default();
+        filter_shifted(
+            &cell,
+            &xyz,
+            &ii,
+            &jj,
+            &shift,
+            f64::INFINITY,
+            false,
+            &mut out,
+        )
+        .unwrap();
+        let want: Vec<f64> = shift
+            .iter()
+            .map(|s| cell.dist2_shifted(xyz[0], xyz[1], cell.lattice_shift(s[0], s[1], s[2])))
+            .collect();
+        assert_eq!(out.shift, shift);
+        assert_eq!(out.dist2, want);
+        filter_shifted(&cell, &xyz, &ii, &jj, &shift, 100.0, false, &mut out).unwrap();
+        assert_eq!(out.shift, [[0, 0, 0]]);
     }
 
     #[test]
