@@ -1420,7 +1420,7 @@ All batch kernels (=Cell.dist2_many=, =dist2_pairs=, =dist2_shifted_many=,
 =dist2_many=, =dist2_pairs=; module functions =dist2_ortho_diffs=,
 =filter_shifted=, =ring_centroid=, =pairs_within_images=,
 =reduce_image_pairs=) release the Python GIL during Rust computation
-(=Python::allow_threads= on PyO3 0.23; =Python::detach= on PyO3 >= 0.26).
+(=Python::detach=).
 
 For contiguous aligned CPU DLPack inputs, Rust borrows a shared slice
 into the producer's memory while the GIL is released and drops the

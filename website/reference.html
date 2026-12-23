@@ -956,7 +956,7 @@ All batch kernels (<code>Cell.dist2_many</code>, <code>dist2_pairs</code>, <code
 <code>dist2_many</code>, <code>dist2_pairs</code>; module functions <code>dist2_ortho_diffs</code>,
 <code>filter_shifted</code>, <code>ring_centroid</code>, <code>pairs_within_images</code>,
 <code>reduce_image_pairs</code>) release the Python GIL during Rust computation
-(<code>Python::allow_threads</code> on PyO3 0.23; <code>Python::detach</code> on PyO3 &gt;= 0.26).
+(<code>Python::detach</code>).
 </p>
 
 <p>
