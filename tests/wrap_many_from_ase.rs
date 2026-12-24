@@ -3,7 +3,9 @@ use minimage::{wrap_many, wrap_many_from_ase, Cell};
 fn rows(seed: u64, n: usize) -> Vec<[f64; 3]> {
     let mut s = seed;
     let mut r = || {
-        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (s >> 11) as f64 / (1u64 << 53) as f64 * 40.0 - 20.0
     };
     (0..n).map(|_| [r(), r(), r()]).collect()
@@ -56,7 +58,9 @@ fn wrap_many_from_ase_matches_the_built_cell_bit_for_bit() {
             });
             match (short, full) {
                 (Ok(()), Ok(want)) => {
-                    let bits = |v: &[[f64; 3]]| v.iter().flatten().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    let bits = |v: &[[f64; 3]]| {
+                        v.iter().flatten().map(|x| x.to_bits()).collect::<Vec<_>>()
+                    };
                     assert_eq!(bits(&got), bits(&want), "cell {k} n={n}");
                 }
                 (Err(a), Err(b)) => assert_eq!(a, b, "cell {k} n={n}"),
