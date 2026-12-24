@@ -666,7 +666,7 @@ impl minimage_lattice {
     /// The engine wrap of each difference; an open axis keeps its
     /// component.
     fn wrap(&self, frame: Frame, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
-        fused::wrap_many(frame, diffs, out);
+        fused::wrap_many_by(&frame, diffs, out);
         for axis in 0..3 {
             if !self.periodic[axis] {
                 for (o, d) in out.iter_mut().zip(diffs) {
