@@ -191,20 +191,25 @@ def meson_root(build_dir: Path) -> Path:
 
     A subproject keeps cargo-linker.env.json under its own build directory.
     Meson writes build.ninja and meson-info only at the top-level root.
+    A parent counts only when this directory is under its subprojects.
     """
     here = build_dir.resolve()
     for candidate in (here, *here.parents):
         has_ninja = (candidate / "build.ninja").is_file()
         has_compilers = (candidate / "meson-info" / "intro-compilers.json").is_file()
         if has_ninja and has_compilers:
-            return candidate
+            if candidate == here:
+                return candidate
+            below = here.relative_to(candidate).parts
+            if below and below[0] == "subprojects":
+                return candidate
+            return build_dir
         if candidate == here and (has_ninja or (candidate / "meson-info").is_dir()):
             return build_dir
     return build_dir
 
 
-def cargo_linkers(build_dir: Path) -> dict[str, str]:
-    root = meson_root(build_dir)
+def cargo_linkers(root: Path) -> dict[str, str]:
     ninja_path = root / "build.ninja"
     try:
         text = ninja_path.read_text(encoding="utf-8")
@@ -217,8 +222,8 @@ def cargo_linkers(build_dir: Path) -> dict[str, str]:
     raise LinkerCheckError("minimage-cargo custom target not found in build.ninja")
 
 
-def compiler_facts(build_dir: Path) -> tuple[str, list[str]]:
-    path = meson_root(build_dir) / "meson-info" / "intro-compilers.json"
+def compiler_facts(root: Path) -> tuple[str, list[str]]:
+    path = root / "meson-info" / "intro-compilers.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -242,9 +247,13 @@ def check_build(
     build_dir: Path,
     require_syntax: str | None = None,
     *,
+    root: Path | None = None,
     rustc: bool = True,
     quiet: bool = False,
 ) -> None:
+    # Meson passes its top-level build directory as root.
+    # A manual call finds that directory from build_dir.
+    root = meson_root(build_dir) if root is None else root
     report = load_report(build_dir / "cargo-linker.env.json")
     syntax = report["argument_syntax"]
     host = report["host"]
@@ -259,7 +268,7 @@ def check_build(
     expected_key = linker_key_for(host)
     if key != expected_key:
         raise LinkerCheckError(f"linker key {key} != {expected_key}")
-    cid, exelist = compiler_facts(build_dir)
+    cid, exelist = compiler_facts(root)
     inferred = "msvc" if cid in MSVC_IDS else "gcc"
     if inferred != syntax:
         raise LinkerCheckError(
@@ -271,7 +280,7 @@ def check_build(
         live = rustc_target()
         if live != host:
             raise LinkerCheckError(f"rustc target {live} != Meson target {host}")
-    actual = cargo_linkers(build_dir)
+    actual = cargo_linkers(root)
     if syntax == "msvc":
         if actual:
             detail = ", ".join(f"{name}={value}" for name, value in sorted(actual.items()))
@@ -624,7 +633,52 @@ def _self_test_subproject() -> int:
                 raise LinkerCheckError(f"incomplete-root: {exc}") from exc
         else:
             raise LinkerCheckError("incomplete-root: expected failure")
-    return 3
+
+    with tempfile.TemporaryDirectory() as tmp:
+        outer = Path(tmp)
+        _stage(
+            outer,
+            {
+                "argument_syntax": "gcc",
+                "host": linux,
+                "linker_key": linux_key,
+                "cc": "gcc",
+            },
+            "gcc",
+            ["gcc"],
+            f"env {linux_key}=gcc /usr/bin/python3 -c ok",
+        )
+        bare = outer / "bare"
+        bare.mkdir()
+        (bare / "cargo-linker.env.json").write_text(
+            (outer / "cargo-linker.env.json").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        try:
+            check_build(bare, "gcc", rustc=False, quiet=True)
+        except LinkerCheckError as exc:
+            if "intro-compilers.json" not in str(exc):
+                raise LinkerCheckError(f"bare-directory: {exc}") from exc
+        else:
+            raise LinkerCheckError("bare-directory: expected failure")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        nested = _stage(
+            root,
+            {
+                "argument_syntax": "gcc",
+                "host": linux,
+                "linker_key": linux_key,
+                "cc": "gcc",
+            },
+            "gcc",
+            ["gcc"],
+            f"env {linux_key}=gcc /usr/bin/python3 -c ok",
+            subproject="subprojects/outer/subprojects/minimage",
+        )
+        check_build(nested, "gcc", root=root, rustc=False, quiet=True)
+    return 5
 
 
 def _pickle_command(blob: bytes, root: Path) -> str:
@@ -720,6 +774,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--require-syntax", choices=("gcc", "msvc"))
+    parser.add_argument(
+        "--meson-root",
+        type=Path,
+        help="top-level Meson build directory when builddir is a subproject",
+    )
     parser.add_argument("builddir", nargs="?")
     args = parser.parse_args(argv)
     try:
@@ -731,7 +790,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--require-syntax needs a build directory")
         self_test()
         if args.builddir:
-            check_build(Path(args.builddir), args.require_syntax)
+            check_build(Path(args.builddir), args.require_syntax, root=args.meson_root)
         elif not args.self_test:
             parser.error("pass a Meson build directory or --self-test")
     except LinkerCheckError as exc:

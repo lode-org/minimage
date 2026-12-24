@@ -194,6 +194,8 @@ if get_option('with_tests')
     py,
     args: [
       _msproot / 'scripts' / 'check-cargo-linker.py',
+      '--meson-root',
+      meson.global_build_root(),
       meson.project_build_root(),
     ],
     timeout: 60,
