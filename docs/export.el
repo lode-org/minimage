@@ -89,7 +89,26 @@
       org-html-validation-link nil
       org-html-creator-string nil
       org-html-preamble nil
-      org-html-postamble nil
+      org-html-postamble
+      (concat
+       "<div class=\"manual-services\" role=\"group\" aria-label=\"Reading, citations and statistics\">\n"
+       "  <a href=\"https://antics.turtletech.us/share/a57ccbb2-701f-4e67-893a-ce4b56634af1\">\n"
+       "    <img src=\"assets/badges/antics-badge.svg\" alt=\"Stats by Antics\" width=\"172\" height=\"36\" loading=\"lazy\" referrerpolicy=\"no-referrer\">\n"
+       "  </a>\n"
+       "  <a href=\"https://scimap.rgoswami.me/reports/minimage#adoption\">\n"
+       "    <img src=\"assets/badges/meerkat-badge.svg\" alt=\"Tracked with Meerkat\" width=\"188\" height=\"36\" loading=\"lazy\" referrerpolicy=\"no-referrer\">\n"
+       "  </a>\n"
+       "  <a href=\"https://scimap.rgoswami.me/reports/minimage#citation\">\n"
+       "    <img src=\"assets/badges/ookcite-badge.svg\" alt=\"Cite with OokCite\" width=\"172\" height=\"36\" loading=\"lazy\" referrerpolicy=\"no-referrer\">\n"
+       "  </a>\n"
+       "  <a href=\"https://snapper.turtletech.us/community/\">\n"
+       "    <img src=\"assets/badges/snapper-badge.svg\" alt=\"Read with Snapper\" width=\"172\" height=\"36\" loading=\"lazy\" referrerpolicy=\"no-referrer\">\n"
+       "  </a>\n"
+       "  <button type=\"button\" class=\"sembr-toggle\" aria-pressed=\"false\">\n"
+       "    One sentence per line <span class=\"sembr-state\">off</span>\n"
+       "  </button>\n"
+       "  <a class=\"service-provider\" href=\"https://turtletech.us/\">TurtleTech ehf</a>\n"
+       "</div>\n")
       org-html-doctype "html5"
       org-html-html5-fancy t
       org-html-htmlize-output-type nil
