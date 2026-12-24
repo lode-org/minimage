@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## 0.3.7 - 2026-12-24
+
+### Fixed
+
+The cargo linker check reads `build.ninja` and `meson-info` from the
+top-level Meson build directory when minimage is a subproject.
+
 ## 0.3.6 - 2026-12-23
 
 ### Added

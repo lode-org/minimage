@@ -130,7 +130,19 @@ fn build_cdylib(manifest_dir: &Path) -> PathBuf {
     } else {
         "libminimage.so"
     };
-    let library = target_dir.join("debug").join(name);
+    let target = std::env::var("CARGO_BUILD_TARGET").unwrap_or_default();
+    let target = target.trim();
+    let profile_dir = if target.is_empty() {
+        target_dir.join("debug")
+    } else if target.ends_with(".json") {
+        let stem = Path::new(target)
+            .file_stem()
+            .expect("CARGO_BUILD_TARGET file stem");
+        target_dir.join(stem).join("debug")
+    } else {
+        target_dir.join(target).join("debug")
+    };
+    let library = profile_dir.join(name);
     assert!(library.exists(), "missing cdylib at {library:?}");
     library
 }
