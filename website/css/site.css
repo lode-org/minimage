@@ -168,6 +168,13 @@ footer {
   font-size: 0.9rem;
 }
 
+@media (max-width: 44rem) {
+  #content { min-width: 0; overflow-wrap: anywhere; }
+  #content :is(a, code):not(pre *) { white-space: normal; }
+  #content table { display: block; max-width: 100%; overflow-x: auto; }
+  #content th, #content td { padding: 0.3rem 0.5rem; text-align: left; }
+}
+
 @media (max-width: 560px) {
   .mast { grid-template-columns: 1fr; }
 }
