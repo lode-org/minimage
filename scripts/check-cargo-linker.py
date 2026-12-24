@@ -186,8 +186,24 @@ def _unescape(text: str) -> str:
     return "".join(out)
 
 
+def meson_root(build_dir: Path) -> Path:
+    """The Meson build directory that holds build.ninja and meson-info.
+
+    A subproject build directory sits under the top-level build directory.
+    Those two files are written only at the top level.
+    """
+    here = build_dir.resolve()
+    for candidate in (here, *here.parents):
+        if (candidate / "build.ninja").is_file() and (
+            candidate / "meson-info" / "intro-compilers.json"
+        ).is_file():
+            return candidate
+    return build_dir
+
+
 def cargo_linkers(build_dir: Path) -> dict[str, str]:
-    ninja_path = build_dir / "build.ninja"
+    root = meson_root(build_dir)
+    ninja_path = root / "build.ninja"
     try:
         text = ninja_path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
@@ -195,12 +211,12 @@ def cargo_linkers(build_dir: Path) -> dict[str, str]:
     for block in split_blocks(text):
         if "minimage-cargo" not in _unescape(_field(block, "description")):
             continue
-        return linkers_from_command(build_dir, _field(block, "COMMAND"))
+        return linkers_from_command(root, _field(block, "COMMAND"))
     raise LinkerCheckError("minimage-cargo custom target not found in build.ninja")
 
 
 def compiler_facts(build_dir: Path) -> tuple[str, list[str]]:
-    path = build_dir / "meson-info" / "intro-compilers.json"
+    path = meson_root(build_dir) / "meson-info" / "intro-compilers.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -511,9 +527,30 @@ def self_test() -> int:
                 if not case["ok"]:
                     raise LinkerCheckError(f"{case['name']}: expected failure")
     extra = _self_test_pickle()
+    extra += _self_test_subproject()
     passed = len(cases) + extra
     print(f"cargo-linker self-test: {passed} passed")
     return passed
+
+
+def _self_test_subproject() -> int:
+    """A subproject keeps its linker report, and Meson keeps build.ninja above it."""
+    linux = "x86_64-unknown-linux-gnu"
+    key = linker_key_for(linux)
+    report = {
+        "argument_syntax": "gcc",
+        "host": linux,
+        "linker_key": key,
+        "cc": "gcc",
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _stage(root, report, "gcc", ["gcc"], f"env {key}=gcc /usr/bin/python3 -c ok")
+        nested = root / "subprojects" / "minimage"
+        nested.mkdir(parents=True)
+        (root / "cargo-linker.env.json").rename(nested / "cargo-linker.env.json")
+        check_build(nested, "gcc", rustc=False, quiet=True)
+    return 1
 
 
 def _pickle_command(blob: bytes, root: Path) -> str:
