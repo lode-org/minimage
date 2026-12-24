@@ -7,8 +7,7 @@
 ### Fixed
 
 The cargo linker check reads `build.ninja` and `meson-info`.
-When minimage is a subproject, Meson passes its top-level build
-directory.
+When minimage is a subproject, Meson passes the top-level build.
 
 The C ABI export test reads the cdylib under `CARGO_BUILD_TARGET`.
 
