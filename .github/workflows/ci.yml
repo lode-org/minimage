@@ -60,8 +60,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends emacs-nox
       - name: Check docs links and HTML export
         run: python3 scripts/check-docs.py --require-emacs
-      - name: Check llms-full.txt and sitemap.xml are up to date
-        run: python3 scripts/build_llms.py --check
+      - name: Check that generated files are up to date
+        run: for generator in scripts/build_*.py; do python3 "$generator" --check; done
 
   version:
     runs-on: ubuntu-latest
