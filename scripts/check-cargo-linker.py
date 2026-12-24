@@ -187,17 +187,19 @@ def _unescape(text: str) -> str:
 
 
 def meson_root(build_dir: Path) -> Path:
-    """The Meson build directory that holds build.ninja and meson-info.
+    """Return the Meson build root holding build.ninja and meson-info.
 
-    A subproject build directory sits under the top-level build directory.
-    Those two files are written only at the top level.
+    A subproject keeps cargo-linker.env.json under its own build directory.
+    Meson writes build.ninja and meson-info only at the top-level root.
     """
     here = build_dir.resolve()
     for candidate in (here, *here.parents):
-        if (candidate / "build.ninja").is_file() and (
-            candidate / "meson-info" / "intro-compilers.json"
-        ).is_file():
+        has_ninja = (candidate / "build.ninja").is_file()
+        has_compilers = (candidate / "meson-info" / "intro-compilers.json").is_file()
+        if has_ninja and has_compilers:
             return candidate
+        if candidate == here and (has_ninja or (candidate / "meson-info").is_dir()):
+            return build_dir
     return build_dir
 
 
@@ -291,13 +293,20 @@ def _stage(
     compiler_id: str,
     exelist: list[str],
     command: str,
-) -> None:
+    *,
+    subproject: str = "",
+) -> Path:
     (root / "meson-info").mkdir(parents=True)
-    (root / "cargo-linker.env.json").write_text(json.dumps(report) + "\n", encoding="utf-8")
+    report_dir = root / subproject if subproject else root
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "cargo-linker.env.json").write_text(
+        json.dumps(report) + "\n", encoding="utf-8"
+    )
     (root / "meson-info" / "intro-compilers.json").write_text(
         json.dumps({"host": {"c": {"id": compiler_id, "exelist": exelist}}}) + "\n",
         encoding="utf-8",
     )
+    prefix = f"{subproject}/" if subproject else ""
     decoy = "env CARGO_TARGET_WRONG_LINKER=nope /usr/bin/python3 -c 'skip'"
     ninja = (
         "rule CUSTOM_COMMAND\n"
@@ -307,11 +316,12 @@ def _stage(
         f" COMMAND = {decoy}\n"
         " description = Generating$ something$ else\n"
         "\n"
-        "build libminimage.so libminimage.a: CUSTOM_COMMAND\n"
+        f"build {prefix}libminimage.so {prefix}libminimage.a: CUSTOM_COMMAND\n"
         f" COMMAND = {command}\n"
-        " description = Generating$ minimage-cargo$ with$ a$ custom$ command\n"
+        f" description = Generating$ {prefix}minimage-cargo$ with$ a$ custom$ command\n"
     )
     (root / "build.ninja").write_text(ninja, encoding="utf-8")
+    return report_dir
 
 
 def self_test() -> int:
@@ -526,31 +536,95 @@ def self_test() -> int:
             else:
                 if not case["ok"]:
                     raise LinkerCheckError(f"{case['name']}: expected failure")
-    extra = _self_test_pickle()
-    extra += _self_test_subproject()
+    extra = _self_test_pickle() + _self_test_subproject()
     passed = len(cases) + extra
     print(f"cargo-linker self-test: {passed} passed")
     return passed
 
 
 def _self_test_subproject() -> int:
-    """A subproject keeps its linker report, and Meson keeps build.ninja above it."""
+    """Subprojects keep their report; Meson keeps build.ninja above."""
     linux = "x86_64-unknown-linux-gnu"
-    key = linker_key_for(linux)
-    report = {
-        "argument_syntax": "gcc",
-        "host": linux,
-        "linker_key": key,
-        "cc": "gcc",
-    }
+    linux_key = linker_key_for(linux)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        _stage(root, report, "gcc", ["gcc"], f"env {key}=gcc /usr/bin/python3 -c ok")
-        nested = root / "subprojects" / "minimage"
-        nested.mkdir(parents=True)
-        (root / "cargo-linker.env.json").rename(nested / "cargo-linker.env.json")
+        nested = _stage(
+            root,
+            {
+                "argument_syntax": "gcc",
+                "host": linux,
+                "linker_key": linux_key,
+                "cc": "gcc",
+            },
+            "gcc",
+            ["gcc"],
+            f"env {linux_key}=gcc /usr/bin/python3 -c ok",
+            subproject="subprojects/minimage",
+        )
         check_build(nested, "gcc", rustc=False, quiet=True)
-    return 1
+
+    windows = "x86_64-pc-windows-msvc"
+    win_key = linker_key_for(windows)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        nested = _stage(
+            root,
+            {
+                "argument_syntax": "msvc",
+                "host": windows,
+                "linker_key": win_key,
+                "cc": "cl",
+            },
+            "msvc",
+            ["cl"],
+            f'"env" "{win_key}=cl" "C:/Python/python.exe"',
+            subproject="subprojects/minimage",
+        )
+        try:
+            check_build(nested, "msvc", rustc=False, quiet=True)
+        except LinkerCheckError as exc:
+            if "MSVC set CARGO_TARGET_*_LINKER" not in str(exc):
+                raise LinkerCheckError(f"subproject-msvc-rejects-cl: {exc}") from exc
+        else:
+            raise LinkerCheckError("subproject-msvc-rejects-cl: expected failure")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        outer = Path(tmp)
+        _stage(
+            outer,
+            {
+                "argument_syntax": "gcc",
+                "host": linux,
+                "linker_key": linux_key,
+                "cc": "gcc",
+            },
+            "gcc",
+            ["gcc"],
+            f"env {linux_key}=gcc /usr/bin/python3 -c ok",
+        )
+        incomplete = outer / "incomplete"
+        incomplete.mkdir()
+        (incomplete / "cargo-linker.env.json").write_text(
+            json.dumps(
+                {
+                    "argument_syntax": "gcc",
+                    "host": linux,
+                    "linker_key": linux_key,
+                    "cc": "gcc",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (incomplete / "build.ninja").write_text("", encoding="utf-8")
+        try:
+            check_build(incomplete, "gcc", rustc=False, quiet=True)
+        except LinkerCheckError as exc:
+            if "intro-compilers.json" not in str(exc):
+                raise LinkerCheckError(f"incomplete-root: {exc}") from exc
+        else:
+            raise LinkerCheckError("incomplete-root: expected failure")
+    return 3
 
 
 def _pickle_command(blob: bytes, root: Path) -> str:
@@ -592,6 +666,24 @@ def _self_test_pickle() -> int:
         )
         check_build(root, "gcc", rustc=False, quiet=True)
 
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        command = _pickle_command(dumped(linux, "gcc"), root)
+        nested = _stage(
+            root,
+            {
+                "argument_syntax": "gcc",
+                "host": linux,
+                "linker_key": linker_key_for(linux),
+                "cc": "gcc",
+            },
+            "gcc",
+            ["gcc"],
+            command,
+            subproject="subprojects/minimage",
+        )
+        check_build(nested, "gcc", rustc=False, quiet=True)
+
     windows = "x86_64-pc-windows-msvc"
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -615,7 +707,7 @@ def _self_test_pickle() -> int:
                 raise LinkerCheckError(f"windows-msvc-pickled-cl: {exc}") from exc
         else:
             raise LinkerCheckError("windows-msvc-pickled-cl: expected failure")
-    return 2
+    return 3
 
 
 def main(argv: list[str] | None = None) -> int:
