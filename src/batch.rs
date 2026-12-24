@@ -37,9 +37,23 @@ pub fn wrap_many(cell: &Cell, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) -> Resul
     if out.len() != diffs.len() {
         return Err(Error::BufferSize);
     }
-    crate::fused::wrap_many(cell.frame(), diffs, out);
+    let frame = cell.frame();
+    #[cfg(feature = "rgsafemath")]
+    if diffs.len() >= RGSAFE_WRAP_MIN {
+        if let crate::fused::Frame::Ortho(l) = frame {
+            rgsafemath_core::batchgeom::wrap_ortho_many(l, diffs, out);
+            return Ok(());
+        }
+    }
+    crate::fused::wrap_many(frame, diffs, out);
     Ok(())
 }
+
+/// Rows from which the orthorhombic rgsafemath-core wrap is used.
+/// Skew cells stay on minimage's own wrap: the rgsafemath skew wrap was
+/// slower on the measured host.
+#[cfg(feature = "rgsafemath")]
+const RGSAFE_WRAP_MIN: usize = 8;
 
 /// Squared MIC distances from `p` to each packed candidate in `qs`.
 ///
@@ -65,9 +79,35 @@ pub fn dist2_many(cell: &Cell, p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) ->
     if out.len() != qs.len() {
         return Err(Error::BufferSize);
     }
-    crate::fused::dist2_many(cell.frame(), p, qs, out);
+    let frame = cell.frame();
+    #[cfg(feature = "rgsafemath")]
+    if qs.len() >= RGSAFE_DIST2_MIN {
+        match frame {
+            crate::fused::Frame::Ortho(l) if qs.len() >= RGSAFE_ORTHO_DIST2_MIN => {
+                rgsafemath_core::batchgeom::dist2_ortho_many(l, p, qs, out);
+                return Ok(());
+            }
+            crate::fused::Frame::General(h, hinv) if qs.len() < RGSAFE_SKEW_DIST2_MAX => {
+                rgsafemath_core::batchgeom::dist2_wrap_many(&h, &hinv, p, qs, out);
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    crate::fused::dist2_many(frame, p, qs, out);
     Ok(())
 }
+
+/// Rows from which the rgsafemath-core squared-distance kernels are used.
+#[cfg(feature = "rgsafemath")]
+const RGSAFE_DIST2_MIN: usize = 8;
+/// Orthorhombic rows from which the rgsafemath squared distance is used.
+#[cfg(feature = "rgsafemath")]
+const RGSAFE_ORTHO_DIST2_MIN: usize = 16;
+/// General-cell rows below which the rgsafemath squared distance is used.
+/// Longer general-cell batches stay on minimage's own kernel.
+#[cfg(feature = "rgsafemath")]
+const RGSAFE_SKEW_DIST2_MAX: usize = 64;
 
 /// Squared MIC distances for packed pair lists `ps` and `qs`.
 ///

@@ -14,8 +14,23 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    defaults:
+      run:
+        working-directory: minimage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: minimage
+      - name: Check out rgsafemath beside minimage
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: OmniPotentRPC/rgsafemath
+          ref: develop
+          path: rgsafemath
+      - name: Overlay the rgsafemath snapshot this checkout was built against
+        shell: bash
+        working-directory: .
+        run: cp -a minimage/.ci/siblings/rgsafemath/. rgsafemath/
       - name: The tag names the version and the wrap tag
         if: github.ref_type == 'tag'
         run: python3 scripts/check_version_lockstep.py --tag "$GITHUB_REF_NAME"

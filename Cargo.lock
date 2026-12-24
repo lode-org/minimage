@@ -112,6 +112,7 @@ name = "minimage"
 version = "0.3.7"
 dependencies = [
  "mimalloc",
+ "rgsafemath-core",
  "sha2",
 ]
 
@@ -209,6 +210,10 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "rgsafemath-core"
+version = "0.10.1"
 
 [[package]]
 name = "sha2"
