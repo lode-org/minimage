@@ -302,7 +302,7 @@ jobs:
     needs: isa-build
     permissions:
       contents: read
-    uses: OmniPotentRPC/rgpot/.github/workflows/isa-audit.yml@2ebb0ecd7af1b36381034dfc4b431f5e7e75bb00
+    uses: OmniPotentRPC/rgpot/.github/workflows/isa-audit.yml@825b95556b2ec1f4fef5ef0524c3004158fd29aa
     with:
       artifact-name: unstripped-libs
       allow-file: isa-allow.toml
