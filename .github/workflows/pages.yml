@@ -14,6 +14,7 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Sibling checkouts: the sibling changes used here must land on those remotes first.
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,10 +31,6 @@ jobs:
           repository: OmniPotentRPC/rgsafemath
           ref: develop
           path: rgsafemath
-      - name: Overlay the rgsafemath snapshot this checkout was built against
-        shell: bash
-        working-directory: .
-        run: cp -a minimage/.ci/siblings/rgsafemath/. rgsafemath/
       - name: Assemble site
         run: |
           test -f website/index.html

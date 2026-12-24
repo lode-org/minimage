@@ -1,5 +1,7 @@
 # minimage
 
+The Rust crate depends on a sibling checkout of rgsafemath beside this repository. That sibling change is not on the remote yet, so rgsafemath must land before a lone checkout of this repository can resolve it. CI fetches rgsafemath beside minimage.
+
 <p align="center">
   <img src="assets/branding/minimage-logo-light.svg" width="360" alt="minimage">
 </p>
