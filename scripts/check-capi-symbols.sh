@@ -7,9 +7,27 @@ target_dir="${CARGO_TARGET_DIR:-${root}/target}"
 cargo build --manifest-path "${root}/Cargo.toml" --lib \
   --no-default-features --features capi
 
+# Cargo places the cdylib under the target when CARGO_BUILD_TARGET is set.
+build_target="${CARGO_BUILD_TARGET:-}"
+build_target="${build_target#"${build_target%%[![:space:]]*}"}"
+build_target="${build_target%"${build_target##*[![:space:]]}"}"
+profile_dir="${target_dir}/debug"
+if [ -n "${build_target}" ]; then
+  case "${build_target}" in
+    *.json)
+      stem="${build_target##*/}"
+      stem="${stem%.json}"
+      profile_dir="${target_dir}/${stem}/debug"
+      ;;
+    *)
+      profile_dir="${target_dir}/${build_target}/debug"
+      ;;
+  esac
+fi
+
 case "$(uname -s)" in
-  Darwin) library="${target_dir}/debug/libminimage.dylib" ;;
-  Linux) library="${target_dir}/debug/libminimage.so" ;;
+  Darwin) library="${profile_dir}/libminimage.dylib" ;;
+  Linux) library="${profile_dir}/libminimage.so" ;;
   *)
     echo "unsupported platform for C ABI symbol check: $(uname -s)" >&2
     exit 1

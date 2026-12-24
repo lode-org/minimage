@@ -6,6 +6,8 @@
 
 ### Fixed
 
+The C ABI symbol check reads the cdylib under `CARGO_BUILD_TARGET`.
+
 The cargo linker check reads `build.ninja` and `meson-info`.
 When minimage is a subproject, Meson passes the top-level build.
 
