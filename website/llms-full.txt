@@ -1496,7 +1496,8 @@ is available.
 #+html_head: <link rel="stylesheet" href="css/site.css" />
 #+html_head: <link rel="preconnect" href="https://fonts.googleapis.com" />
 #+html_head: <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-#+html_head: <script defer src="https://antics-api.turtletech.us/antics.js" data-token="e98b4e38878542a59acaf55a79bd2952"></script>
+#+html_head: <script defer src="https://antics-api.turtletech.us/antics.js" data-token="e98b4e38878542a59acaf55a79bd2952" data-errors="true"></script>
+#+html_head: <script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
 #+html_link_home: index.html
 #+html_link_up: index.html
 
