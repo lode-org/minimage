@@ -9,6 +9,8 @@
 The cargo linker check reads `build.ninja` and `meson-info` from the
 top-level Meson build directory when minimage is a subproject.
 
+The C ABI export test reads the cdylib under `CARGO_BUILD_TARGET`.
+
 ## 0.3.6 - 2026-12-23
 
 ### Added
