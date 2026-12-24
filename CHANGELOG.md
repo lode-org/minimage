@@ -13,6 +13,8 @@ When minimage is a subproject, Meson passes the top-level build.
 
 The C ABI export test reads the cdylib under `CARGO_BUILD_TARGET`.
 
+The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
+
 ## 0.3.6 - 2026-12-23
 
 ### Added

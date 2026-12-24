@@ -46,7 +46,6 @@ endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock")
   list(APPEND MINIMAGE_CARGO_ARGS --locked)
 endif()
-set(MINIMAGE_CARGO_OUT "${MINIMAGE_CARGO_DIR}/${MINIMAGE_CARGO_PROFILE}")
 set(MINIMAGE_SHARED "${CMAKE_CURRENT_BINARY_DIR}/${MINIMAGE_SHARED_NAME}")
 set(MINIMAGE_STATIC "${CMAKE_CURRENT_BINARY_DIR}/${MINIMAGE_STATIC_NAME}")
 if(WIN32)
@@ -69,14 +68,23 @@ elseif(UNIX)
 endif()
 
 set(MINIMAGE_CARGO_OUTPUTS "${MINIMAGE_SHARED}" "${MINIMAGE_STATIC}")
-set(MINIMAGE_COPY_IMPLIB)
+set(MINIMAGE_COPY_PAIRS
+  "${MINIMAGE_SHARED_NAME}" "${MINIMAGE_SHARED}"
+  "${MINIMAGE_STATIC_NAME}" "${MINIMAGE_STATIC}")
 if(WIN32)
   list(APPEND MINIMAGE_CARGO_OUTPUTS "${MINIMAGE_IMPLIB}")
-  set(MINIMAGE_COPY_IMPLIB
-    COMMAND "${CMAKE_COMMAND}" -E copy
-            "${MINIMAGE_CARGO_OUT}/${MINIMAGE_IMPLIB_NAME}"
-            "${MINIMAGE_IMPLIB}")
+  list(APPEND MINIMAGE_COPY_PAIRS "${MINIMAGE_IMPLIB_NAME}" "${MINIMAGE_IMPLIB}")
 endif()
+
+set(MINIMAGE_COPY_SCRIPT
+  "import os, shutil, sys"
+  "from pathlib import Path"
+  "ct = os.environ.get('CARGO_BUILD_TARGET', '').strip()"
+  "sub = Path(ct).stem if ct.endswith('.json') else ct"
+  "built = (Path(sys.argv[1]) / sub / sys.argv[2]) if sub else (Path(sys.argv[1]) / sys.argv[2])"
+  "pairs = sys.argv[3:]"
+  "[shutil.copy2(built / pairs[i], pairs[i + 1]) for i in range(0, len(pairs), 2)]")
+string(JOIN "; " MINIMAGE_COPY_SCRIPT_STR ${MINIMAGE_COPY_SCRIPT})
 
 add_custom_command(
   OUTPUT ${MINIMAGE_CARGO_OUTPUTS}
@@ -85,13 +93,9 @@ add_custom_command(
           --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
           --target-dir "${MINIMAGE_CARGO_DIR}"
           -- --crate-type=cdylib --crate-type=staticlib ${MINIMAGE_RUSTC_LINK}
-  COMMAND "${CMAKE_COMMAND}" -E copy
-          "${MINIMAGE_CARGO_OUT}/${MINIMAGE_SHARED_NAME}"
-          "${MINIMAGE_SHARED}"
-  COMMAND "${CMAKE_COMMAND}" -E copy
-          "${MINIMAGE_CARGO_OUT}/${MINIMAGE_STATIC_NAME}"
-          "${MINIMAGE_STATIC}"
-  ${MINIMAGE_COPY_IMPLIB}
+  COMMAND "${MINIMAGE_PYTHON}" -c "${MINIMAGE_COPY_SCRIPT_STR}"
+          "${MINIMAGE_CARGO_DIR}" "${MINIMAGE_CARGO_PROFILE}"
+          ${MINIMAGE_COPY_PAIRS}
   DEPENDS ${MINIMAGE_RUST_SOURCES}
   COMMENT "Building libminimage via cargo rustc (cdylib + staticlib)"
   VERBATIM
