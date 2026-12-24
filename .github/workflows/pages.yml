@@ -34,6 +34,7 @@ jobs:
              _site/
           cp -a website/css _site/css
           mkdir -p _site/assets
+          cp -R website/assets/badges _site/assets/
           cp assets/branding/minimage-icon.svg \
              assets/branding/minimage-logo-light.svg \
              _site/assets/
