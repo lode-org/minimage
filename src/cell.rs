@@ -11,6 +11,7 @@
 //! wrap. [`Cell::is_ortho`] is the cheap path: three independent wraps
 //! and a scaled-diagonal shift, skipping the two 3x3 matvecs.
 
+use crate::eft;
 use crate::kernel;
 use crate::selling;
 use crate::slant;
@@ -167,7 +168,6 @@ impl Cell {
         let [ax, ay, az] = a;
         let [bx, by, bz] = b;
         let [cx, cy, cz] = c;
-        let [ox, oy, oz] = origin;
         if ay == 0.0 && az == 0.0 && bz == 0.0 {
             if bx == 0.0 && cx == 0.0 && cy == 0.0 {
                 return Self::diagonal(ax, by, cz, origin);
@@ -177,18 +177,49 @@ impl Cell {
             }
         }
         // b × c, c × a, a × b. The determinant is a · (b × c).
-        let bcx = by * cz - bz * cy;
-        let bcy = bz * cx - bx * cz;
-        let bcz = bx * cy - by * cx;
-        let cax = cy * az - cz * ay;
-        let cay = cz * ax - cx * az;
-        let caz = cx * ay - cy * ax;
-        let abx = ay * bz - az * by;
-        let aby = az * bx - ax * bz;
-        let abz = ax * by - ay * bx;
-        let det = ax * bcx + ay * bcy + az * bcz;
+        let normal = [
+            [by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx],
+            [cy * az - cz * ay, cz * ax - cx * az, cx * ay - cy * ax],
+            [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx],
+        ];
+        let det = ax * normal[0][0] + ay * normal[0][1] + az * normal[0][2];
+        Self::general::<false>([a, b, c], normal, det, origin)
+    }
+
+    /// [`Self::from_rows`] for edges so slanted that the products in the
+    /// face normals and the determinant cancel.
+    #[cold]
+    #[inline(never)]
+    fn cancelling(a: [f64; 3], b: [f64; 3], c: [f64; 3], origin: [f64; 3]) -> Result<Self, Error> {
+        let normal = [eft::cross(b, c), eft::cross(c, a), eft::cross(a, b)];
+        let det = eft::triple(a, b, c);
+        Self::general::<true>([a, b, c], normal, det, origin)
+    }
+
+    /// The cell from its edges, the face normals `b × c`, `c × a`, and
+    /// `a × b`, and the determinant. Unless `WIDE` says that the last two
+    /// were rounded only once, a slanted or singular result is computed
+    /// again that way.
+    #[inline(always)]
+    fn general<const WIDE: bool>(
+        [a, b, c]: [[f64; 3]; 3],
+        [[bcx, bcy, bcz], [cax, cay, caz], [abx, aby, abz]]: [[f64; 3]; 3],
+        det: f64,
+        origin: [f64; 3],
+    ) -> Result<Self, Error> {
+        let [ax, ay, az] = a;
+        let [bx, by, bz] = b;
+        let [cx, cy, cz] = c;
+        let [ox, oy, oz] = origin;
+        let singular = || {
+            if WIDE {
+                Err(Error::BadBox)
+            } else {
+                Self::cancelling(a, b, c, origin)
+            }
+        };
         if !det.is_finite() || det.abs() < 1e-18 {
-            return Err(Error::BadBox);
+            return singular();
         }
         let invdet = 1.0 / det;
         let ad = det.abs();
@@ -196,7 +227,7 @@ impl Cell {
         let wb = ad / (cax * cax + cay * cay + caz * caz).sqrt();
         let wc = ad / (abx * abx + aby * aby + abz * abz).sqrt();
         if !(wa > 0.0 && wb > 0.0 && wc > 0.0) {
-            return Err(Error::BadBox);
+            return singular();
         }
         // Each face width is at most that edge length, so this scale is
         // at most the length sum. The frame tests stay the stricter ones
@@ -214,6 +245,9 @@ impl Cell {
         let restricted =
             lower <= 1e-10 * scale && ax.abs() >= 1e-18 && by.abs() >= 1e-18 && cz.abs() >= 1e-18;
         let mut reach = Reach::new([ax, by, cz], off, [wa, wb, wc], ad);
+        if !WIDE && reach.slanted() {
+            return Self::cancelling(a, b, c, origin);
+        }
         reach.lamda = false;
         let tri_inv = if restricted {
             reach.without(lower, 0.5 * smaller(smaller(wa, wb), wc));
@@ -1298,7 +1332,7 @@ impl Cell {
     /// Whether every nearest image on this cell takes [`crate::slant`].
     #[inline(always)]
     pub(crate) fn is_slanted(&self) -> bool {
-        self.reach.far < 0.0
+        self.reach.slanted()
     }
 
     /// The limits of the ordinary nearest-image path.
@@ -1534,6 +1568,12 @@ impl Reach {
         if self.lamda && dropped > 0.0 && self.far > 0.0 {
             self.far = self.far.min(2e-13 * half * (half / dropped));
         }
+    }
+
+    /// Whether every difference takes [`crate::slant`].
+    #[inline(always)]
+    fn slanted(&self) -> bool {
+        self.far < 0.0
     }
 
     /// Whether the difference `d` is far. A NaN component is not.
