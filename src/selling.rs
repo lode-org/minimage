@@ -360,6 +360,16 @@ pub(crate) fn with_basis<R>(h: [[f64; 3]; 3], f: impl FnOnce(&CachedBasis) -> R)
 }
 
 impl CachedBasis {
+    /// A reduction that gave up on vectors the certified search refuses.
+    #[cfg(test)]
+    pub(crate) fn unfinished() -> Self {
+        Self {
+            h: [[0.0; 3]; 3],
+            s: unfinished([[0.0; 3]; 4]),
+            engine_start: false,
+        }
+    }
+
     #[inline(always)]
     pub(crate) fn closest(&self, y: [f64; 3], wrapped: [f64; 3]) -> [f64; 3] {
         if self.engine_start && self.s.ok {

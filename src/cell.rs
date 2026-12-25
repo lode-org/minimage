@@ -1468,10 +1468,12 @@ pub(crate) const SHORTER: f64 = 1.0 - 1e-12;
 
 /// Whether a candidate of squared length `e2` replaces an engine wrap of
 /// squared length `f2`. Less than `1e-12` of `f2` is a tie, in any length
-/// unit.
+/// unit. A refused candidate is NaN and replaces the wrap, which is then
+/// not known to be nearest.
 #[inline(always)]
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub(crate) fn shorter(e2: f64, f2: f64) -> bool {
-    e2 < SHORTER * f2
+    !(e2 >= SHORTER * f2)
 }
 
 #[cfg(test)]

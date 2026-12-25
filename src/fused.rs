@@ -185,7 +185,7 @@ pub(crate) struct Refused {
 
 /// `k` as a stored shift, or `None` when it does not fit or is NaN.
 pub(crate) fn stored_shift(k: [f64; 3]) -> Option<[i32; 3]> {
-    let fits = |x: f64| x.abs() <= f64::from(i32::MAX);
+    let fits = |x: f64| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&x);
     (fits(k[0]) && fits(k[1]) && fits(k[2])).then(|| [k[0] as i32, k[1] as i32, k[2] as i32])
 }
 
@@ -220,13 +220,18 @@ fn warm_miss(w: &Warm, p: [f64; 3], q: [f64; 3], img: &mut [i32; 3], refused: &m
         return exact_row(image, p, q, img, refused);
     }
     let e = euclid_vec(&w.euclid, p, q);
+    let r2 = n2(e);
+    if r2.is_nan() {
+        refused.undecided |= slant::refused(p, q, r2);
+        return r2;
+    }
     let n = kernel::mul(w.hinv, sub(dp, e));
     *img = [
         kernel::round_away(n[0]) as i32,
         kernel::round_away(n[1]) as i32,
         kernel::round_away(n[2]) as i32,
     ];
-    n2(e)
+    r2
 }
 
 /// Whether `x` is inside the Voronoi cell of the superbasis: no
@@ -1908,6 +1913,43 @@ mod neon {
 #[cfg(test)]
 mod tests {
     use crate::Cell;
+
+    /// Where the ordinary reduction gives up and the certified search
+    /// refuses, the engine wrap is not an answer.
+    #[test]
+    fn a_refusal_after_an_unfinished_reduction_is_reported() {
+        use super::{euclid_row, warm_row, Euclid, Refused, Warm};
+        let cell = cells().pop().unwrap();
+        let basis = crate::selling::CachedBasis::unfinished();
+        let euclid = Euclid {
+            h: cell.h(),
+            frame: cell.frame(),
+            reach: cell.reach(),
+            basis: &basis,
+        };
+        let (p, q) = ([0.0; 3], [5.0, 4.0, 4.0]);
+        let mut undecided = false;
+        assert!(euclid_row(&euclid, p, q, &mut undecided).is_nan());
+        assert!(undecided);
+        let warm = Warm {
+            euclid,
+            hinv: cell.hinv(),
+        };
+        let (mut image, mut refused) = ([7; 3], Refused::default());
+        assert!(warm_row(&warm, None, p, q, &mut image, &mut refused).is_nan());
+        assert!(refused.undecided && !refused.shift);
+        assert_eq!(image, [7; 3]);
+    }
+
+    #[test]
+    fn a_stored_shift_takes_every_i32() {
+        let (low, high) = (f64::from(i32::MIN), f64::from(i32::MAX));
+        let ends = super::stored_shift([low, high, 0.0]);
+        assert_eq!(ends, Some([i32::MIN, i32::MAX, 0]));
+        assert_eq!(super::stored_shift([low - 1.0, 0.0, 0.0]), None);
+        assert_eq!(super::stored_shift([0.0, high + 1.0, 0.0]), None);
+        assert_eq!(super::stored_shift([f64::NAN; 3]), None);
+    }
 
     fn cells() -> Vec<Cell> {
         vec![
