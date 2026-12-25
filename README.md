@@ -201,7 +201,11 @@ reference and the how-to for the layouts, the codes, and the thread rules.
   applies GROMACS `correct_box`, `to_restricted` rotates general cells
   into that frame, and `displacement_euclidean` (`minimage_displacement_euclidean`)
   checks Smith's half-altitude bound and falls back to the Selling
-  superbasis slicer for exact Voronoi nearest images.
+  superbasis slicer for exact Voronoi nearest images. Where the rounding
+  of a strongly slanted cell or of a very long difference leaves the
+  nearest image undecided, it gives NaN in Rust
+  (`try_displacement_euclidean` gives an error) and an error in C, C++,
+  and Python.
 - **N-dimensional features**: `PeriodicSpace` assigns a positive
   period or `None` to each independent feature axis. It wraps points into
   `[0, L)`, differences into `[-L/2, L/2)`, handles contiguous row-major
@@ -211,7 +215,7 @@ reference and the how-to for the layouts, the codes, and the thread rules.
   `0.0` as its open-axis sentinel and requires positive finite periods
   otherwise.
 - **Errors**: Rust returns `Result<_, Error>` (`BadBox`, `BufferSize`,
-  `Empty`). C ABI functions return `0` on success and `1` on failure and
+  `Empty`, `UndecidedImage`). C ABI functions return `0` on success and `1` on failure and
   record a thread-local message in `minimage_last_error()` (cleared on
   the next success on that thread; `minimage_version()` leaves it
   untouched). C++ throws `minimage::Error`, and Python raises

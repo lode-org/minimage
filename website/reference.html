@@ -396,6 +396,12 @@ returned as <code>MINIMAGE_STATUS_PANIC</code>.
 </tr>
 
 <tr>
+<td class="org-left"><code>MINIMAGE_STATUS_UNDECIDED</code></td>
+<td class="org-right">5</td>
+<td class="org-left">The rounding of the inputs leaves the nearest image of some row undecided; those rows are NaN and the others are written (minor version 1)</td>
+</tr>
+
+<tr>
 <td class="org-left"><code>MINIMAGE_STATUS_NULL_POINTER</code></td>
 <td class="org-right">-1</td>
 <td class="org-left">A required pointer is null</td>
@@ -892,7 +898,7 @@ Fallible functions return <code>Result&lt;_, Error&gt;</code> with variants
 
 <tr>
 <td class="org-left"><code>Error</code></td>
-<td class="org-left"><code>BadBox</code>, <code>BufferSize</code>, <code>Empty</code></td>
+<td class="org-left"><code>BadBox</code>, <code>BufferSize</code>, <code>Empty</code>, <code>UndecidedImage</code></td>
 </tr>
 </tbody>
 </table>
@@ -904,6 +910,16 @@ along its one. The component normal to the periodic vectors is kept. A
 half-box tie keeps the engine wrap <code>s - floor(s + 1/2)</code>, as
 <code>Cell::displacement_euclidean</code> does. With all three axes periodic a
 <code>PartialCell</code> is a <code>Cell</code> and returns its displacement bit for bit.
+</p>
+
+<p>
+Where the rounding of the cell and of the positions leaves the nearest
+image undecided, <code>displacement_euclidean</code> and <code>dist2_euclidean</code> return
+NaN and <code>try_displacement_euclidean</code> returns <code>Error::UndecidedImage</code>. A
+batch returns that error too, after it has written every row; the
+undecided rows are NaN. It takes a slant above 1024 or a difference of
+hundreds of cells
+(<a href="explanation.html">Slanted cells and undecided images</a>).
 </p>
 
 <p>
