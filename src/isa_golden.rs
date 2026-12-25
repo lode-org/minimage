@@ -24,8 +24,11 @@ fn sha(bytes: &[u8]) -> String {
     out
 }
 
+/// Rust leaves the sign and payload of a computed NaN open, and an
+/// optimized build picks others, so every NaN counts as `f64::NAN`.
 fn push_f64(buf: &mut Vec<u8>, xs: &[f64]) {
     for x in xs {
+        let x = if x.is_nan() { f64::NAN } else { *x };
         buf.extend_from_slice(&x.to_le_bytes());
     }
 }
@@ -209,7 +212,8 @@ fn digest() -> BTreeMap<String, String> {
 
 fn render(map: &BTreeMap<String, String>) -> String {
     let mut body = String::from(
-        "# SHA-256 of little-endian output bytes on the scalar path.\n\
+        "# SHA-256 of little-endian output bytes on the scalar path, with every\n\
+         # NaN written as f64::NAN.\n\
          # The same digest is required on x86_64 and aarch64, except\n\
          # floor_fast: its sign of zero follows the architecture.\n\
          # Recipe: 24 awkward scalars (signed zero, subnormals, 1-ulp below 1,\n\
@@ -314,14 +318,6 @@ fn decide(result: Result<(), crate::Error>) {
     assert!(matches!(result, Ok(()) | Err(crate::Error::UndecidedImage)));
 }
 
-/// Nearest-image distances with one NaN for every row without an answer.
-#[cfg(target_arch = "x86_64")]
-fn push_nearest(buf: &mut Vec<u8>, xs: &[f64]) {
-    for x in xs {
-        push_f64(buf, &[if x.is_nan() { f64::NAN } else { *x }]);
-    }
-}
-
 /// Positions several boxes away, and rows on both sides of `|d| / L = 1e6`.
 #[cfg(target_arch = "x86_64")]
 fn far_points() -> Vec<[f64; 3]> {
@@ -415,11 +411,11 @@ fn batch_hashes(
         if name != "ortho" {
             decide(crate::dist2_euclidean_many(&cell, ps[0], qs, &mut dist));
             buf.clear();
-            push_nearest(&mut buf, &dist);
+            push_f64(&mut buf, &dist);
             out.insert(format!("{tag} dist2_euclidean_many_{name}"), sha(&buf));
             decide(crate::dist2_euclidean_pairs(&cell, ps, qs, &mut dist));
             buf.clear();
-            push_nearest(&mut buf, &dist);
+            push_f64(&mut buf, &dist);
             out.insert(format!("{tag} dist2_euclidean_pairs_{name}"), sha(&buf));
         }
     }
