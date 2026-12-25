@@ -57,7 +57,7 @@ impl Path {
 }
 
 thread_local! {
-    // `const { ... }` is newer than this crate's 1.70 floor.
+    // This initializer keeps the form used before `const { ... }`.
     #[allow(clippy::missing_const_for_thread_local)]
     static FORCE: Cell<Option<Path>> = Cell::new(None);
 }
