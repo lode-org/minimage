@@ -1,0 +1,1 @@
+With the `rgsafemath` feature, `dist2_many`, `dist2_pairs` and `wrap_many` read the selected SIMD path before they call rgsafemath-core. A forced path stays on its own kernel, and the rgsafemath-core kernels store the bits of the AVX-512 kernels they replace, past 1e6 boxes as well.
