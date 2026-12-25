@@ -261,6 +261,40 @@ the one the search finds, and the distance equals it to rounding,
 since <code>H n</code> is subtracted directly rather than through the engine
 wrap.
 </p>
+</div>
+
+<div id="outline-container-orgbb61701" class="outline-3">
+<h3 id="orgbb61701">Slanted cells and undecided images</h3>
+<div class="outline-text-3" id="text-orgbb61701">
+<p>
+A shear of <code>b</code> by <code>s</code> times <code>a</code> changes the description of the lattice
+and not the lattice, but the entries of <code>b</code> then carry a rounding error
+<code>s</code> times larger than the vectors the search works with. Two limits
+bound the plain double-precision path: the slant, which is the longest
+entry of <code>H</code> over the smallest face altitude, at most 1024; and the
+slant times the longest component of <code>q - p</code>, below 1024 of those
+altitudes. Up to there the rounding moves a squared length by about
+<code>1e-12</code> of itself, and images closer than that count as a tie.
+</p>
+
+<p>
+Past either limit the reduction keeps its integer coefficients and
+evaluates each reduced vector from <code>H</code> with error-free sums and products
+(Dekker, <strong>Numer. Math.</strong> 18, 224, 1971,
+<a href="https://doi.org/10.1007/bf01397083">doi:10.1007/bf01397083</a>). The search then asks
+whether the image it found is the nearest one for every cell and every
+pair of positions that round to the given doubles. When it is not, the
+input does not decide the nearest image. <code>displacement_euclidean</code> then
+returns NaN, <code>try_displacement_euclidean</code> and the batches return
+<code>Error::UndecidedImage</code>, the C entry points fail, and C++ and Python
+raise.
+</p>
+
+<p>
+Such a query takes about 0.35 microseconds, and the first one on a cell
+2 to 3 microseconds. Vectors that are reduced before they are rounded
+to doubles need neither the search nor the refusals.
+</p>
 
 <p>
 Nguyen and Stehle (<strong>ACM Trans. Algorithms</strong> 5, 46, 2009,
@@ -276,6 +310,7 @@ those positions into the same kernel. The gather copies every point
 first. On a long index list that copy was slower than the inlined
 subtract, so the production walk keeps the subtract.
 </p>
+</div>
 </div>
 </section>
 
@@ -501,14 +536,18 @@ or non-finite <code>PeriodicSpace</code> periods. <code>Error::BufferSize</code>
 covers mismatched slice lengths or out-of-range atom indices in
 <code>filter_shifted</code>. <code>Error::Empty</code> covers zero dimensions, zero beads,
 empty coordinates, or misaligned bead lengths in <code>ring_centroid</code>.
-Once constructed,
-per-pair methods on <code>Cell</code> and <code>PartialCell</code> are infallible
-(<code>dist2_shifted_indexed</code> panics on an out-of-bounds index).
+<code>Error::UndecidedImage</code> covers a nearest image that the rounding of the
+inputs leaves open, in <code>try_displacement_euclidean</code> and in the
+Euclidean batches. Once constructed, the other
+per-pair methods on <code>Cell</code> and <code>PartialCell</code> return no error
+(<code>dist2_shifted_indexed</code> panics on an out-of-bounds index, and
+<code>displacement_euclidean</code> and <code>dist2_euclidean</code> give NaN for an
+undecided image).
 <code>wrap_ortho_half_strict</code> returns NaN, without panicking, for a
 non-finite component or a non-finite or non-positive length.</li>
 <li><strong><strong>C ABI (<code>minimage_*</code>)</strong></strong>: every <code>int</code>-returning function returns <code>0</code> on
 success and <code>1</code> on failure (null pointer, invalid cell, length/index
-error, or integer overflow). On failure, a thread-local NUL-terminated
+error, integer overflow, or an undecided nearest image). On failure, a thread-local NUL-terminated
 UTF-8 error string is stored and returned by <code>minimage_last_error()</code>.
 The next successful <code>minimage_*</code> call on that thread clears the slot,
 and <code>minimage_last_error()</code> then returns <code>NULL</code>. <code>minimage_version()</code>

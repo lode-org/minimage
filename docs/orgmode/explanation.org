@@ -194,6 +194,32 @@ the one the search finds, and the distance equals it to rounding,
 since =H n= is subtracted directly rather than through the engine
 wrap.
 
+** Slanted cells and undecided images
+
+A shear of =b= by =s= times =a= changes the description of the lattice
+and not the lattice, but the entries of =b= then carry a rounding error
+=s= times larger than the vectors the search works with. Two limits
+bound the plain double-precision path: the slant, which is the longest
+entry of =H= over the smallest face altitude, at most 1024; and the
+slant times the longest component of =q - p=, below 1024 of those
+altitudes. Up to there the rounding moves a squared length by about
+=1e-12= of itself, and images closer than that count as a tie.
+
+Past either limit the reduction keeps its integer coefficients and
+evaluates each reduced vector from =H= with error-free sums and products
+(Dekker, *Numer. Math.* 18, 224, 1971,
+[[https://doi.org/10.1007/bf01397083][doi:10.1007/bf01397083]]). The search then asks
+whether the image it found is the nearest one for every cell and every
+pair of positions that round to the given doubles. When it is not, the
+input does not decide the nearest image. =displacement_euclidean= then
+returns NaN, =try_displacement_euclidean= and the batches return
+=Error::UndecidedImage=, the C entry points fail, and C++ and Python
+raise.
+
+Such a query takes about 0.35 microseconds, and the first one on a cell
+2 to 3 microseconds. Vectors that are reduced before they are rounded
+to doubles need neither the search nor the refusals.
+
 Nguyen and Stehle (*ACM Trans. Algorithms* 5, 46, 2009,
 [[https://doi.org/10.1145/1597036.1597050][doi:10.1145/1597036.1597050]])
 Minkowski-reduce a basis (=minkowski_reduce= and =is_minkowski_reduced=,
@@ -389,14 +415,18 @@ the CPU.
   covers mismatched slice lengths or out-of-range atom indices in
   =filter_shifted=. =Error::Empty= covers zero dimensions, zero beads,
   empty coordinates, or misaligned bead lengths in =ring_centroid=.
-  Once constructed,
-  per-pair methods on =Cell= and =PartialCell= are infallible
-  (=dist2_shifted_indexed= panics on an out-of-bounds index).
+  =Error::UndecidedImage= covers a nearest image that the rounding of the
+  inputs leaves open, in =try_displacement_euclidean= and in the
+  Euclidean batches. Once constructed, the other
+  per-pair methods on =Cell= and =PartialCell= return no error
+  (=dist2_shifted_indexed= panics on an out-of-bounds index, and
+  =displacement_euclidean= and =dist2_euclidean= give NaN for an
+  undecided image).
   =wrap_ortho_half_strict= returns NaN, without panicking, for a
   non-finite component or a non-finite or non-positive length.
 - **C ABI (=minimage_*=)**: every =int=-returning function returns =0= on
   success and =1= on failure (null pointer, invalid cell, length/index
-  error, or integer overflow). On failure, a thread-local NUL-terminated
+  error, integer overflow, or an undecided nearest image). On failure, a thread-local NUL-terminated
   UTF-8 error string is stored and returned by =minimage_last_error()=.
   The next successful =minimage_*= call on that thread clears the slot,
   and =minimage_last_error()= then returns =NULL=. =minimage_version()=

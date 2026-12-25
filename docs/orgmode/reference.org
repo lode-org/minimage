@@ -117,6 +117,7 @@ returned as =MINIMAGE_STATUS_PANIC=.
 | =MINIMAGE_STATUS_BAD_CELL= | 2 | Zero, infinite, or NaN periodic edge, dependent periodic vectors, or non-finite origin |
 | =MINIMAGE_STATUS_UNSUPPORTED= | 3 | The matching capability is zero; nothing was written |
 | =MINIMAGE_STATUS_INCOMPATIBLE= | 4 | Another major version or layout revision |
+| =MINIMAGE_STATUS_UNDECIDED= | 5 | The rounding of the inputs leaves the nearest image of some row undecided; those rows are NaN and the others are written (minor version 1) |
 | =MINIMAGE_STATUS_NULL_POINTER= | -1 | A required pointer is null |
 | =MINIMAGE_STATUS_BAD_SIZE= | -2 | A struct's =size= is smaller than the =size= member |
 | =MINIMAGE_STATUS_BAD_COUNT= | -3 | A row count whose buffer would not fit in the address space |
@@ -241,7 +242,7 @@ Fallible functions return =Result<_, Error>= with variants
 | =pairs_within_images=, =visit_pairs_within_images=, =cutoff_exceeds_half_width=, =image_extents=, =ImagePair= | Multi-image cutoff enumeration for small or skewed cells |
 | =reduce_pairs=, =reduce_pairs_packed=, =dump_bounds_to_h= | vesin pair deduplication and LAMMPS dump bound conversion |
 | =simd_path()= | Active SIMD path: =scalar=, =avx=, =avx2=, =avx512=, or =neon= |
-| =Error= | =BadBox=, =BufferSize=, =Empty= |
+| =Error= | =BadBox=, =BufferSize=, =Empty=, =UndecidedImage= |
 
 A slab rounds its in-plane coordinates and tries the nine neighbouring
 images on a Lagrange-reduced basis of its two vectors; a wire rounds
@@ -249,6 +250,14 @@ along its one. The component normal to the periodic vectors is kept. A
 half-box tie keeps the engine wrap =s - floor(s + 1/2)=, as
 =Cell::displacement_euclidean= does. With all three axes periodic a
 =PartialCell= is a =Cell= and returns its displacement bit for bit.
+
+Where the rounding of the cell and of the positions leaves the nearest
+image undecided, =displacement_euclidean= and =dist2_euclidean= return
+NaN and =try_displacement_euclidean= returns =Error::UndecidedImage=. A
+batch returns that error too, after it has written every row; the
+undecided rows are NaN. It takes a slant above 1024 or a difference of
+hundreds of cells
+([[file:explanation.org][Slanted cells and undecided images]]).
 
 =wrap_ortho_half_strict(delta, length)= (Rust) and
 =minimage::wrap_ortho_half_strict(delta, length)= (C++) give identical
