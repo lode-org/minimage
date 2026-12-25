@@ -13,6 +13,7 @@
 
 use crate::kernel;
 use crate::selling;
+use crate::slant;
 use crate::Error;
 
 pub(crate) use crate::kernel::mul;
@@ -56,6 +57,8 @@ pub struct Cell {
     ortho: bool,
     /// `a` along x and `b` in the xy plane (LAMMPS / HOOMD / GROMACS).
     restricted: bool,
+    /// Limits of the ordinary nearest-image path.
+    reach: Reach,
     /// Reciprocal diagonal for the lamda wrap. Read only when
     /// [`Self::is_restricted`] is set; the rest of the wrap is in `h`.
     tri_inv: [f64; 3],
@@ -202,15 +205,18 @@ impl Cell {
         // so a maximum of magnitudes is the same test as one compare each,
         // and it is ready before the square roots are.
         let lower = larger(larger(ay.abs(), az.abs()), bz.abs());
-        let off = larger(larger(larger(lower, bx.abs()), cx.abs()), cy.abs());
-        let scale = larger(wa + wb + wc, 1.0);
+        let off = larger(larger(lower, bx.abs()), larger(cx.abs(), cy.abs()));
+        let scale = wa + wb + wc;
         let ortho = off <= 1e-12 * scale;
         if ortho && (ax < 0.0 || by < 0.0 || cz < 0.0) {
             return Self::positive_diagonal(a, b, c, origin);
         }
         let restricted =
             lower <= 1e-10 * scale && ax.abs() >= 1e-18 && by.abs() >= 1e-18 && cz.abs() >= 1e-18;
+        let mut reach = Reach::new([ax, by, cz], off, [wa, wb, wc], ad);
+        reach.lamda = false;
         let tri_inv = if restricted {
+            reach.without(lower, 0.5 * smaller(smaller(wa, wb), wc));
             recip3(ax, by, cz)
         } else {
             [0.0; 3]
@@ -226,6 +232,7 @@ impl Cell {
             widths: [wa, wb, wc],
             ortho,
             restricted,
+            reach,
             tri_inv,
         })
     }
@@ -256,6 +263,7 @@ impl Cell {
             widths: [lx, ly, lz],
             ortho: true,
             restricted: true,
+            reach: Reach::ORTHO,
             tri_inv: [inv_lx, inv_ly, inv_lz],
         })
     }
@@ -291,9 +299,9 @@ impl Cell {
         let inv_lz = 1.0 / lz;
         let inv_xy = inv_lx * inv_ly;
         let inv_yz = inv_ly * inv_lz;
-        let scale = larger(wa + wb + wc, 1.0);
-        let tol = 1e-12 * scale;
-        let ortho = larger(larger(xy.abs(), xz.abs()), yz.abs()) <= tol;
+        let tol = 1e-12 * (wa + wb + wc);
+        let off = larger(larger(xy.abs(), xz.abs()), yz.abs());
+        let ortho = off <= tol;
         if ortho && (lx < 0.0 || ly < 0.0 || lz < 0.0) {
             return Self::positive_diagonal(a, b, c, origin);
         }
@@ -308,6 +316,7 @@ impl Cell {
             widths: [wa, wb, wc],
             ortho,
             restricted: true,
+            reach: Reach::new([lx, ly, lz], off, [wa, wb, wc], ad),
             tri_inv: [inv_lx, inv_ly, inv_lz],
         })
     }
@@ -976,6 +985,16 @@ impl Cell {
         }
     }
 
+    /// The wrap of [`Self::wrap_coset`], for the Euclidean batches.
+    #[inline(always)]
+    pub(crate) fn coset_frame(&self) -> crate::fused::Frame {
+        if self.reach.lamda {
+            crate::fused::Frame::Tri(self.tri())
+        } else {
+            crate::fused::Frame::General(self.h, self.hinv)
+        }
+    }
+
     /// [`Self::frame`] for the rgsafemath-core kernels, if they take it.
     #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
     #[inline(always)]
@@ -1001,6 +1020,21 @@ impl Cell {
         if self.restricted {
             return self.tri().wrap(dp);
         }
+        self.wrap_general(dp)
+    }
+
+    /// [`Self::wrap_diff`] as the nearest image starts from it: the lamda
+    /// wrap only where the entries it leaves out of `H` do not count.
+    #[inline(always)]
+    fn wrap_coset(&self, dp: [f64; 3]) -> [f64; 3] {
+        if self.reach.lamda {
+            return self.tri().wrap(dp);
+        }
+        self.wrap_general(dp)
+    }
+
+    #[inline(always)]
+    fn wrap_general(&self, dp: [f64; 3]) -> [f64; 3] {
         // Through a pointer the compiler cannot follow, so the lamda
         // branch's scalar reads of `h` do not merge with these paired
         // reads and cost the general wrap its packed products.
@@ -1077,7 +1111,7 @@ impl Cell {
         let xy = self.h[1][0];
         let xz = self.h[2][0];
         let yz = self.h[2][1];
-        let tol = 1e-12 * (lx + ly).max(1.0);
+        let tol = 1e-12 * (lx + ly);
         xy.abs() <= 0.5 * lx + tol && xz.abs() <= 0.5 * lx + tol && yz.abs() <= 0.5 * ly + tol
     }
 
@@ -1156,6 +1190,22 @@ impl Cell {
     /// [`Self::displacement`] stays that engine vector on the caller's
     /// `H`.
     ///
+    /// Past a slant of 1024 (the longest entry of `H` over the smallest
+    /// of [`Self::widths`]), and once the slant times the length of the
+    /// difference passes 1024 of those widths, double precision loses the
+    /// digits that decide between two images. Those queries run the same
+    /// search on a basis reduced with error-free products, and return the
+    /// image evaluated that way. An image whose squared length is within
+    /// about `1e-12` of the least one counts as a tie.
+    ///
+    /// # NaN
+    ///
+    /// `H`, `p`, and `q` are rounded numbers, and a strong slant
+    /// multiplies their rounding. When the nearest image is not the same
+    /// for every cell and pair that round to these, all three components
+    /// are NaN. [`Self::try_displacement_euclidean`] returns an error
+    /// instead. The queries short of both limits are always decided.
+    ///
     /// ```
     /// use minimage::Cell;
     ///
@@ -1178,37 +1228,82 @@ impl Cell {
     #[inline(always)]
     pub fn displacement_euclidean(&self, p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
         let dp = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
-        let frac = self.wrap_diff(dp);
         if self.ortho {
-            return frac;
+            return kernel::ortho_wrap(self.widths, dp);
         }
+        let frac = self.wrap_coset(dp);
         let f2 = kernel::n2(frac);
-        // sqrt(f2) + 1e-12 < half_min, without the square root.
-        let room = self.smith_room();
-        if room > 0.0 && f2 < room * room {
+        let far = self.reach.is_far(dp);
+        if (f2 < self.reach.smith2) & !far {
             return frac;
         }
-        self.euclidean_far(dp, frac, f2)
+        if far {
+            return slant::nearest(&self.h, 3, p, q).x;
+        }
+        self.euclidean_far(dp, frac[0], frac[1], frac[2], f2)
     }
 
-    /// Half the smallest face width less `1e-12`: an engine wrap shorter
-    /// than this is the Euclidean nearest image (Smith, 1989).
+    /// [`Self::displacement_euclidean`], with an error in place of NaN.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::UndecidedImage`] when the rounding of the cell
+    /// and of the positions leaves more than one candidate, or when `p`
+    /// and `q` are finite and their difference is not. A NaN or infinite
+    /// input is not an error and gives NaN.
+    ///
+    /// ```
+    /// use minimage::{Cell, Error};
+    ///
+    /// # fn main() -> Result<(), Error> {
+    /// // b is 10^7 a plus a vector of length 6.
+    /// let cell = Cell::from_vectors(
+    ///     [4.1, 0.3, 0.0],
+    ///     [4.1e7, 3.0e6 + 6.0, 0.0],
+    ///     [0.0, 0.0, 7.0],
+    ///     [0.0; 3],
+    /// )?;
+    /// let near = cell.try_displacement_euclidean([0.0; 3], [4.2, 0.4, 0.0])?;
+    /// assert!((near[0] - 0.1).abs() < 1e-6 && (near[1] - 0.1).abs() < 1e-6);
+    /// // Half of that vector, which the rounding of b leaves uncertain by
+    /// // about 1e-9: either end may be the nearer one.
+    /// let half = [0.0, 3.0, 0.0];
+    /// assert_eq!(
+    ///     cell.try_displacement_euclidean([0.0; 3], half),
+    ///     Err(Error::UndecidedImage)
+    /// );
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[inline]
+    pub fn try_displacement_euclidean(&self, p: [f64; 3], q: [f64; 3]) -> Result<[f64; 3], Error> {
+        let x = self.displacement_euclidean(p, q);
+        if slant::refused(p, q, x[0] + x[1] + x[2]) {
+            return Err(Error::UndecidedImage);
+        }
+        Ok(x)
+    }
+
+    /// Whether every nearest image on this cell takes [`crate::slant`].
     #[inline(always)]
-    pub(crate) fn smith_room(&self) -> f64 {
-        let w = self.widths;
-        let mut min_w = if w[1] < w[0] { w[1] } else { w[0] };
-        min_w = if w[2] < min_w { w[2] } else { min_w };
-        0.5 * min_w - 1e-12
+    pub(crate) fn is_slanted(&self) -> bool {
+        self.reach.far < 0.0
+    }
+
+    /// The limits of the ordinary nearest-image path.
+    #[inline(always)]
+    pub(crate) fn reach(&self) -> Reach {
+        self.reach
     }
 
     /// Smith missed: the closest point on the cached superbasis. Babai's
     /// start reads the raw difference, so a predicted miss begins before
     /// the engine wrap finishes; a short engine basis starts from the wrap.
     #[inline(never)]
-    fn euclidean_far(&self, dp: [f64; 3], frac: [f64; 3], f2: f64) -> [f64; 3] {
+    fn euclidean_far(&self, dp: [f64; 3], fx: f64, fy: f64, fz: f64, f2: f64) -> [f64; 3] {
+        let frac = [fx, fy, fz];
         let euc = selling::closest_for(self.h, dp, frac);
-        let e2 = kernel::n2(euc);
-        if e2 + 1e-12 * (1.0 + f2) < f2 {
+        if shorter(kernel::n2(euc), f2) {
             euc
         } else {
             frac
@@ -1298,7 +1393,8 @@ impl Cell {
         Ok(())
     }
 
-    /// Squared Euclidean MIC distance.
+    /// Squared Euclidean MIC distance: the square of
+    /// [`Self::displacement_euclidean`], and NaN when that is NaN.
     #[inline(always)]
     pub fn dist2_euclidean(&self, p: [f64; 3], q: [f64; 3]) -> f64 {
         if self.ortho {
@@ -1370,6 +1466,83 @@ impl Cell {
         }
         true
     }
+}
+
+/// Limits of the ordinary nearest-image path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Reach {
+    /// Half the smallest face width less `1e-12`, squared: an engine wrap
+    /// shorter than this is the Euclidean nearest image (Smith, 1989).
+    /// Negative when that test does not apply.
+    pub(crate) smith2: f64,
+    /// [`slant::FAR`] of those half widths over the slant. A difference
+    /// with a component this long takes [`crate::slant`]. Negative on a
+    /// slanted cell, where every difference does.
+    pub(crate) far: f64,
+    /// The wrap is the lamda one, and what it leaves out of `H` does not
+    /// count up to `far`.
+    pub(crate) lamda: bool,
+}
+
+impl Reach {
+    /// An orthorhombic cell never reads its limits.
+    const ORTHO: Self = Self {
+        smith2: 0.0,
+        far: 0.0,
+        lamda: true,
+    };
+
+    /// The limits from the diagonal of `H`, its largest entry off the
+    /// diagonal, the widths, and the volume, for the lamda wrap.
+    #[inline(always)]
+    fn new(diagonal: [f64; 3], off: f64, w: [f64; 3], volume: f64) -> Self {
+        let [x, y, z] = diagonal;
+        let longest = larger(larger(x.abs(), y.abs()), larger(z.abs(), off));
+        let half = 0.5 * smaller(smaller(w[0], w[1]), w[2]);
+        let room = larger(half - 1e-12, 0.0);
+        let slanted = slant::is_slanted(longest, half, volume);
+        Self {
+            smith2: if slanted { -1.0 } else { room * room },
+            far: if slanted {
+                -1.0
+            } else {
+                2.0 * slant::FAR * half * (half / longest)
+            },
+            lamda: true,
+        }
+    }
+
+    /// The limits when the lamda wrap leaves entries of `H` up to
+    /// `dropped` out. Each image adds that much to the error, which has
+    /// to stay below the tie tolerance: noise in the last places leaves
+    /// room for a hundred images and more, and any other entry takes the
+    /// general wrap.
+    #[inline(always)]
+    fn without(&mut self, dropped: f64, half: f64) {
+        self.lamda = dropped <= 2e-15 * half;
+        if self.lamda && dropped > 0.0 && self.far > 0.0 {
+            self.far = self.far.min(2e-13 * half * (half / dropped));
+        }
+    }
+
+    /// Whether the difference `d` is far. A NaN component is not.
+    #[inline(always)]
+    pub(crate) fn is_far(&self, d: [f64; 3]) -> bool {
+        larger(larger(d[0].abs(), d[1].abs()), d[2].abs()) >= self.far
+    }
+}
+
+/// One less the tie tolerance of [`shorter`].
+pub(crate) const SHORTER: f64 = 1.0 - 1e-12;
+
+/// Whether a candidate of squared length `e2` replaces an engine wrap of
+/// squared length `f2`. Less than `1e-12` of `f2` is a tie, in any length
+/// unit. A refused candidate is NaN and replaces the wrap, which is then
+/// not known to be nearest.
+#[inline(always)]
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+pub(crate) fn shorter(e2: f64, f2: f64) -> bool {
+    !(e2 >= SHORTER * f2)
 }
 
 #[cfg(test)]
@@ -1664,7 +1837,7 @@ fn opaque_ref<T>(r: &T) -> &T {
 /// The three values, through one empty asm block that keeps each in its
 /// own register.
 #[inline(always)]
-fn opaque3(v: [f64; 3]) -> [f64; 3] {
+pub(crate) fn opaque3(v: [f64; 3]) -> [f64; 3] {
     #[cfg(target_arch = "x86_64")]
     {
         let [mut x, mut y, mut z] = v;
@@ -1691,6 +1864,16 @@ fn opaque3(v: [f64; 3]) -> [f64; 3] {
 #[inline(always)]
 fn larger(a: f64, b: f64) -> f64 {
     if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+/// The smaller of two numbers that are not NaN.
+#[inline(always)]
+fn smaller(a: f64, b: f64) -> f64 {
+    if a < b {
         a
     } else {
         b

@@ -311,6 +311,20 @@ fn push_u32_rows(buf: &mut Vec<u8>, rows: &[[u32; 3]]) {
     }
 }
 
+/// A batch with an undecided row still writes every row.
+#[cfg(target_arch = "x86_64")]
+fn decide(result: Result<(), crate::Error>) {
+    assert!(matches!(result, Ok(()) | Err(crate::Error::UndecidedImage)));
+}
+
+/// Nearest-image distances with one NaN for every row without an answer.
+#[cfg(target_arch = "x86_64")]
+fn push_nearest(buf: &mut Vec<u8>, xs: &[f64]) {
+    for x in xs {
+        push_f64(buf, &[if x.is_nan() { f64::NAN } else { *x }]);
+    }
+}
+
 /// Positions several boxes away, and rows on both sides of `|d| / L = 1e6`.
 #[cfg(target_arch = "x86_64")]
 fn far_points() -> Vec<[f64; 3]> {
@@ -402,13 +416,13 @@ fn batch_hashes(
         push_f64(&mut buf, &dist);
         out.insert(format!("{tag} dist2_pairs_fixed32_{name}"), sha(&buf));
         if name != "ortho" {
-            crate::dist2_euclidean_many(&cell, ps[0], qs, &mut dist).unwrap();
+            decide(crate::dist2_euclidean_many(&cell, ps[0], qs, &mut dist));
             buf.clear();
-            push_f64(&mut buf, &dist);
+            push_nearest(&mut buf, &dist);
             out.insert(format!("{tag} dist2_euclidean_many_{name}"), sha(&buf));
-            crate::dist2_euclidean_pairs(&cell, ps, qs, &mut dist).unwrap();
+            decide(crate::dist2_euclidean_pairs(&cell, ps, qs, &mut dist));
             buf.clear();
-            push_f64(&mut buf, &dist);
+            push_nearest(&mut buf, &dist);
             out.insert(format!("{tag} dist2_euclidean_pairs_{name}"), sha(&buf));
         }
     }
@@ -464,6 +478,11 @@ fn load_frozen(path: &str) -> BTreeMap<String, String> {
 /// with `roundpd` nearest-even, and `dist2_shifted_many`, because
 /// main's AVX computed `q - (p - shift)`. Both follow the scalar order
 /// here. Their main hashes are the `*_main` lines.
+///
+/// The Euclidean hashes of both batches differ too: rows about
+/// a thousand widths apart take the certified search, and the ones it refuses
+/// are NaN. The `near` batch holds no such row and hashes as on main
+/// `d702451`.
 #[test]
 #[cfg(target_arch = "x86_64")]
 fn every_path_matches_main_ce6dfb1_on_golden_and_far_images() {
@@ -494,6 +513,10 @@ fn every_path_matches_main_ce6dfb1_on_golden_and_far_images() {
             [30.0, -44.0, 60.0],
             false,
         ));
+        // The first twelve rows are several boxes away, and no further.
+        let (near, near_q) = (&far[..12], far[..12].iter().rev().copied());
+        let near_q: Vec<[f64; 3]> = near_q.collect();
+        got.extend(batch_hashes("near", near, &near_q, [0.0; 3], false));
         for (key, expected) in &frozen {
             if let Some(base) = key.strip_suffix("_main") {
                 assert_ne!(

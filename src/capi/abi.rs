@@ -24,6 +24,7 @@
 //! one handle at once; `minimage_lattice_free` must not run while
 //! another thread still uses that handle.
 
+use std::cell::Cell as StdCell;
 use std::ffi::c_char;
 use std::mem::size_of;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -43,7 +44,7 @@ pub const MINIMAGE_ABI_MAJOR: u32 = 1;
 /// an operation is added, and is informational: a host learns what a
 /// library has from `minimage_caps` and from the null members of
 /// `minimage_ops`, not from this number.
-pub const MINIMAGE_ABI_MINOR: u32 = 0;
+pub const MINIMAGE_ABI_MINOR: u32 = 1;
 
 /// Revision of the frozen layouts: `minimage_abi`, the leading
 /// `uint32_t size` of every other struct, and the offsets of the
@@ -71,6 +72,11 @@ pub const MINIMAGE_STATUS_UNSUPPORTED: i32 = 3;
 /// `minimage_abi_compatible`: the host was compiled against another
 /// major version or another layout revision.
 pub const MINIMAGE_STATUS_INCOMPATIBLE: i32 = 4;
+
+/// The rounding of the lattice vectors and of the positions leaves the
+/// nearest image of at least one row undecided. Every row was written, and
+/// those rows are NaN. Added in ABI 1.1.
+pub const MINIMAGE_STATUS_UNDECIDED: i32 = 5;
 
 // The negative codes are written as differences so that the generated C
 // header parenthesizes them: `#define X (0 - 1)` stays one operand inside
@@ -283,9 +289,14 @@ impl Failure {
 }
 
 impl From<Error> for Failure {
-    /// The constructors refuse a cell with one error, `Error::BadBox`.
+    /// The constructors refuse a cell with one error, `Error::BadBox`,
+    /// and the nearest-image search a row with `Error::UndecidedImage`.
     fn from(err: Error) -> Self {
-        Self::new(MINIMAGE_STATUS_BAD_CELL, err.to_string())
+        let status = match err {
+            Error::UndecidedImage => MINIMAGE_STATUS_UNDECIDED,
+            _ => MINIMAGE_STATUS_BAD_CELL,
+        };
+        Self::new(status, err.to_string())
     }
 }
 
@@ -1092,6 +1103,33 @@ unsafe fn rows_from_two(
     Ok(())
 }
 
+/// The nearest image of each pair `(p, q)` into `out`, NaN where it is
+/// undecided.
+fn nearest_rows(
+    lattice: &minimage_lattice,
+    pairs: impl Iterator<Item = ([f64; 3], [f64; 3])>,
+    out: &mut [[f64; 3]],
+    undecided: &StdCell<bool>,
+) {
+    for ((p, q), o) in pairs.zip(out) {
+        *o = lattice
+            .nearest
+            .try_displacement_euclidean(p, q)
+            .unwrap_or_else(|_| {
+                undecided.set(true);
+                [f64::NAN; 3]
+            });
+    }
+}
+
+/// The status of a batch in which some row was undecided, or none was.
+fn decided(undecided: &StdCell<bool>) -> Result<(), Failure> {
+    if undecided.get() {
+        return Err(Error::UndecidedImage.into());
+    }
+    Ok(())
+}
+
 fn engine(lattice: &minimage_lattice) -> Result<Frame, Failure> {
     lattice.engine.ok_or_else(|| {
         Failure::new(
@@ -1185,9 +1223,14 @@ pub unsafe extern "C" fn minimage_lattice_wrap_pairs(
 /// axis it is `minimage_displacement_euclidean_pbc`. On an exact tie it
 /// keeps the engine wrap. `out` may be `diffs`.
 ///
-/// Returns `MINIMAGE_STATUS_OK`, or `MINIMAGE_STATUS_NULL_POINTER`,
+/// Returns `MINIMAGE_STATUS_OK`; `MINIMAGE_STATUS_UNDECIDED` when the
+/// rounding of the lattice vectors and of the positions leaves the nearest
+/// image of at least one row undecided; `MINIMAGE_STATUS_NULL_POINTER`,
 /// `MINIMAGE_STATUS_BAD_COUNT`, or `MINIMAGE_STATUS_BAD_OVERLAP` for a
-/// misuse. When `n` is zero the buffers are not read.
+/// misuse. With `MINIMAGE_STATUS_UNDECIDED` every row was written, and the
+/// undecided ones are NaN. It takes a longest vector of more than 1024
+/// widths, or a difference of hundreds of cells. When `n` is zero the
+/// buffers are not read.
 ///
 /// Threads: as `minimage_lattice_wrap_diffs`.
 ///
@@ -1206,11 +1249,12 @@ pub unsafe extern "C" fn minimage_lattice_nearest_diffs(
         // SAFETY: the caller's contract.
         unsafe {
             let (lattice, bytes) = batch(lattice, n)?;
+            let undecided = StdCell::new(false);
             rows_from_one(diffs, n, bytes, out, |rows, result| {
-                for (o, d) in result.iter_mut().zip(rows) {
-                    *o = lattice.nearest.displacement_euclidean([0.0; 3], *d);
-                }
-            })
+                let pairs = rows.iter().map(|d| ([0.0; 3], *d));
+                nearest_rows(lattice, pairs, result, &undecided)
+            })?;
+            decided(&undecided)
         }
     })
 }
@@ -1239,11 +1283,12 @@ pub unsafe extern "C" fn minimage_lattice_nearest_pairs(
         // SAFETY: the caller's contract.
         unsafe {
             let (lattice, bytes) = batch(lattice, n)?;
+            let undecided = StdCell::new(false);
             rows_from_two(p, q, n, bytes, out, |from, to, result| {
-                for ((o, a), b) in result.iter_mut().zip(from).zip(to) {
-                    *o = lattice.nearest.displacement_euclidean(*a, *b);
-                }
-            })
+                let pairs = from.iter().copied().zip(to.iter().copied());
+                nearest_rows(lattice, pairs, result, &undecided)
+            })?;
+            decided(&undecided)
         }
     })
 }

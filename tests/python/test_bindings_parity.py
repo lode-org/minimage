@@ -133,3 +133,21 @@ def test_filter_shifted_ring_centroid_and_pairs_within_images():
 
 def test_simd_path_is_valid():
     assert minimage.simd_path() in {"scalar", "avx", "avx2", "avx512", "neon"}
+
+
+def test_an_undecided_nearest_image_raises():
+    rows = [[4.1, 0.3, 0.0], [4.1e7, 3.0e6 + 6.0, 0.0], [0.0, 0.0, 7.0]]
+    zero, near, half = [0.0] * 3, [4.2, 0.4, 0.0], [0.0, 3.0, 0.0]
+    cell = minimage.Cell.from_ase(rows)
+    slab = minimage.PartialCell.from_ase(rows, [True, True, False])
+    for c in (cell, slab):
+        assert c.displacement_euclidean(zero, near) == pytest.approx([0.1, 0.1, 0.0], abs=1e-6)
+        for call in (c.displacement_euclidean, c.dist2_euclidean):
+            with pytest.raises(ValueError, match="undecided"):
+                call(zero, half)
+    assert cell.dist2_euclidean_many(zero, [near]) == pytest.approx([0.02], abs=1e-6)
+    with pytest.raises(ValueError, match="undecided"):
+        cell.dist2_euclidean_many(zero, [near, half])
+    for call in (cell.dist2_euclidean_pairs, cell.dist2_euclidean_pairs_warm):
+        with pytest.raises(ValueError, match="undecided"):
+            call([zero, zero], [near, half])

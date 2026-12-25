@@ -23,8 +23,10 @@
 /// well below `2^52`. A larger quotient is rare and runs scalar.
 const ORTHO_FAST_IMAGES: f64 = 1.0e6;
 
+use crate::cell::{shorter, Reach};
 use crate::kernel::{self, n2, Tri};
 use crate::selling::{CachedBasis, Slicer};
+use crate::slant;
 
 /// The wrap a cell needs, with the data that wrap reads.
 #[derive(Clone, Copy)]
@@ -123,61 +125,113 @@ fn wrap_far(frame: Frame, diffs: &[[f64; 3]], out: &mut [[f64; 3]], from: usize,
     wrap_from(frame, diffs, out, from, to);
 }
 
-/// [`crate::Cell::dist2_euclidean`] of one difference, with the
-/// superbasis already looked up.
-#[inline(always)]
-fn euclid_row(frame: Frame, room: f64, basis: &CachedBasis, dp: [f64; 3]) -> f64 {
-    let frac = frame.wrap(dp);
-    let f2 = n2(frac);
-    if room > 0.0 && f2 < room * room {
-        return f2;
-    }
-    let e2 = n2(basis.closest(dp, frac));
-    if e2 + 1e-12 * (1.0 + f2) < f2 {
-        e2
-    } else {
-        f2
-    }
+/// What a Euclidean batch reads: the lattice, its wrap, the limits of
+/// the ordinary path, and the superbasis already looked up.
+#[derive(Clone, Copy)]
+pub(crate) struct Euclid<'a> {
+    pub(crate) h: [[f64; 3]; 3],
+    pub(crate) frame: Frame,
+    pub(crate) reach: Reach,
+    pub(crate) basis: &'a CachedBasis,
 }
 
-/// [`crate::Cell::displacement_euclidean`] of one difference.
+/// [`crate::Cell::displacement_euclidean`] of one pair.
 #[inline(always)]
-fn euclid_vec(frame: Frame, room: f64, basis: &CachedBasis, dp: [f64; 3]) -> [f64; 3] {
-    let frac = frame.wrap(dp);
+fn euclid_vec(e: &Euclid, p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
+    let dp = sub(q, p);
+    let frac = e.frame.wrap(dp);
     let f2 = n2(frac);
-    if room > 0.0 && f2 < room * room {
+    let far = e.reach.is_far(dp);
+    if (f2 < e.reach.smith2) & !far {
         return frac;
     }
-    let euc = basis.closest(dp, frac);
-    if n2(euc) + 1e-12 * (1.0 + f2) < f2 {
+    if far {
+        return slant::nearest(&e.h, 3, p, q).x;
+    }
+    let euc = e.basis.closest(dp, frac);
+    if shorter(n2(euc), f2) {
         euc
     } else {
         frac
     }
 }
 
-/// What a warm-started batch reads: the lattice and its inverse, and
-/// the full search a pair falls back to.
-pub(crate) struct Warm<'a> {
-    pub(crate) h: [[f64; 3]; 3],
-    pub(crate) hinv: [[f64; 3]; 3],
-    pub(crate) frame: Frame,
-    pub(crate) room: f64,
-    pub(crate) basis: &'a CachedBasis,
+/// One squared distance, and whether the pair was refused. Only a far
+/// pair can be.
+#[inline(always)]
+fn euclid_row(e: &Euclid, p: [f64; 3], q: [f64; 3], undecided: &mut bool) -> f64 {
+    let r2 = n2(euclid_vec(e, p, q));
+    if r2.is_nan() {
+        *undecided |= slant::refused(p, q, r2);
+    }
+    r2
 }
 
-/// The full search for one difference: its squared distance, bit for bit
+/// What a warm-started batch reads besides: the inverse, for the shift of
+/// an image the full search found.
+pub(crate) struct Warm<'a> {
+    pub(crate) euclid: Euclid<'a>,
+    pub(crate) hinv: [[f64; 3]; 3],
+}
+
+/// Pairs of a batch that have no answer of the plain kind.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Refused {
+    /// The nearest image is undecided; the distance is NaN.
+    pub(crate) undecided: bool,
+    /// The shift of an image does not fit `i32`; it was left as it was.
+    pub(crate) shift: bool,
+}
+
+/// `k` as a stored shift, or `None` when it does not fit or is NaN.
+pub(crate) fn stored_shift(k: [f64; 3]) -> Option<[i32; 3]> {
+    let fits = |x: f64| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&x);
+    (fits(k[0]) && fits(k[1]) && fits(k[2])).then(|| [k[0] as i32, k[1] as i32, k[2] as i32])
+}
+
+/// The nearest image of one pair on a slanted lattice or of a far pair:
+/// its squared distance, with the shift stored in `img`.
+pub(crate) fn exact_row(
+    image: slant::Image,
+    p: [f64; 3],
+    q: [f64; 3],
+    img: &mut [i32; 3],
+    refused: &mut Refused,
+) -> f64 {
+    let r2 = n2(image.x);
+    match stored_shift(image.k) {
+        Some(k) => *img = k,
+        None => {
+            let undecided = slant::refused(p, q, r2);
+            refused.undecided |= undecided;
+            refused.shift |= !undecided && !r2.is_nan();
+        }
+    }
+    r2
+}
+
+/// The full search for one pair: its squared distance, bit for bit
 /// [`crate::Cell::dist2_euclidean`], and the cell-basis shift of its image.
 #[inline(never)]
-fn warm_miss(w: &Warm, dp: [f64; 3]) -> (f64, [i32; 3]) {
-    let e = euclid_vec(w.frame, w.room, w.basis, dp);
+fn warm_miss(w: &Warm, p: [f64; 3], q: [f64; 3], img: &mut [i32; 3], refused: &mut Refused) -> f64 {
+    let dp = sub(q, p);
+    if w.euclid.reach.is_far(dp) {
+        let image = slant::nearest(&w.euclid.h, 3, p, q);
+        return exact_row(image, p, q, img, refused);
+    }
+    let e = euclid_vec(&w.euclid, p, q);
+    let r2 = n2(e);
+    if r2.is_nan() {
+        refused.undecided |= slant::refused(p, q, r2);
+        return r2;
+    }
     let n = kernel::mul(w.hinv, sub(dp, e));
-    let k = [
+    *img = [
         kernel::round_away(n[0]) as i32,
         kernel::round_away(n[1]) as i32,
         kernel::round_away(n[2]) as i32,
     ];
-    (n2(e), k)
+    r2
 }
 
 /// Whether `x` is inside the Voronoi cell of the superbasis: no
@@ -195,17 +249,23 @@ fn voronoi_inside(sl: &Slicer, x: [f64; 3]) -> bool {
 /// One pair from its stored shift: subtract `H n` and check the Voronoi
 /// cell; on a miss, run the full search and store the new shift.
 #[inline(always)]
-fn warm_row(w: &Warm, sl: Option<&Slicer>, dp: [f64; 3], img: &mut [i32; 3]) -> f64 {
+fn warm_row(
+    w: &Warm,
+    sl: Option<&Slicer>,
+    p: [f64; 3],
+    q: [f64; 3],
+    img: &mut [i32; 3],
+    refused: &mut Refused,
+) -> f64 {
     if let Some(sl) = sl {
+        let dp = sub(q, p);
         let n = [f64::from(img[0]), f64::from(img[1]), f64::from(img[2])];
-        let x = sub(dp, kernel::mul(w.h, n));
-        if voronoi_inside(sl, x) {
+        let x = sub(dp, kernel::mul(w.euclid.h, n));
+        if voronoi_inside(sl, x) && !w.euclid.reach.is_far(dp) {
             return n2(x);
         }
     }
-    let (r2, k) = warm_miss(w, dp);
-    *img = k;
-    r2
+    warm_miss(w, p, q, img, refused)
 }
 
 /// Warm-started `dist2_euclidean` for paired rows; `images` updated.
@@ -215,74 +275,74 @@ pub(crate) fn dist2_euclidean_pairs_warm(
     qs: &[[f64; 3]],
     images: &mut [[i32; 3]],
     out: &mut [f64],
-) {
-    let sl = w.basis.slicer();
+) -> Refused {
+    let sl = w.euclid.basis.slicer();
     let path = crate::simd::select();
+    let mut refused = Refused::default();
     #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if path == crate::simd::Path::Avx512 {
         if let Some(sl) = &sl {
             // SAFETY: AVX-512F and DQ were detected. The slices share
             // one length.
-            unsafe { avx512::warm_pairs(w, sl, ps, qs, images, out) };
-            return;
+            unsafe { avx512::warm_pairs(w, sl, ps, qs, images, out, &mut refused) };
+            return refused;
         }
     }
     let _ = path;
     for (((p, q), img), o) in ps.iter().zip(qs).zip(images.iter_mut()).zip(out.iter_mut()) {
-        *o = warm_row(w, sl.as_ref(), sub(*q, *p), img);
+        *o = warm_row(w, sl.as_ref(), *p, *q, img, &mut refused);
     }
+    refused
 }
 
-/// `out[k] = dist2_euclidean(ps[k], qs[k])` for a cell that is not
-/// orthorhombic.
+/// `out[k] = dist2_euclidean(ps[k], qs[k])` for a cell that is neither
+/// orthorhombic nor slanted. `true` when a pair was refused.
 pub(crate) fn dist2_euclidean_pairs(
-    frame: Frame,
-    room: f64,
-    basis: &CachedBasis,
+    e: &Euclid,
     ps: &[[f64; 3]],
     qs: &[[f64; 3]],
     out: &mut [f64],
-) {
+) -> bool {
     let path = crate::simd::select();
     #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if path == crate::simd::Path::Avx512 {
-        if let Some(sl) = basis.slicer() {
+        if let Some(sl) = e.basis.slicer() {
             // SAFETY: AVX-512F and DQ were detected. The slices share
             // one length.
-            unsafe { avx512::euclid_pairs(frame, room, &sl, ps, qs, out) };
-            return;
+            return unsafe { avx512::euclid_pairs(e, &sl, ps, qs, out) };
         }
     }
     let _ = path;
+    let mut undecided = false;
     for ((p, q), o) in ps.iter().zip(qs).zip(out.iter_mut()) {
-        *o = euclid_row(frame, room, basis, sub(*q, *p));
+        *o = euclid_row(e, *p, *q, &mut undecided);
     }
+    undecided
 }
 
-/// `out[k] = dist2_euclidean(p, qs[k])` for a cell that is not
-/// orthorhombic.
+/// `out[k] = dist2_euclidean(p, qs[k])` for a cell that is neither
+/// orthorhombic nor slanted. `true` when a pair was refused.
 pub(crate) fn dist2_euclidean_many(
-    frame: Frame,
-    room: f64,
-    basis: &CachedBasis,
+    e: &Euclid,
     p: [f64; 3],
     qs: &[[f64; 3]],
     out: &mut [f64],
-) {
+) -> bool {
     let path = crate::simd::select();
     #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if path == crate::simd::Path::Avx512 {
-        if let Some(sl) = basis.slicer() {
+        if let Some(sl) = e.basis.slicer() {
             // SAFETY: AVX-512F and DQ were detected. `qs` and `out`
             // share one length.
-            unsafe { avx512::euclid_many(frame, room, &sl, p, qs, out) };
-            return;
+            return unsafe { avx512::euclid_many(e, &sl, p, qs, out) };
         }
     }
     let _ = path;
+    let mut undecided = false;
     for (q, o) in qs.iter().zip(out.iter_mut()) {
-        *o = euclid_row(frame, room, basis, sub(*q, p));
+        *o = euclid_row(e, p, *q, &mut undecided);
     }
+    undecided
 }
 
 #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
@@ -521,7 +581,8 @@ fn wrap_many(frame: Frame, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
 mod avx512 {
     use std::arch::x86_64::*;
 
-    use super::{many_far, pairs_far, sub, warm_miss, Frame, Warm};
+    use super::{euclid_row, many_far, pairs_far, warm_miss, Euclid, Frame, Refused, Warm};
+    use crate::cell::{Reach, SHORTER};
     use crate::kernel::Tri;
     use crate::selling::Slicer;
 
@@ -778,22 +839,30 @@ mod avx512 {
         )
     }
 
+    /// [`Reach::is_far`] for eight lanes: the largest magnitude of three
+    /// components, which passes over a NaN.
+    #[inline(always)]
+    unsafe fn far8(reach: &Reach, d: [V; 3]) -> M {
+        const MAX_MAGNITUDE: i32 = 0b1011;
+        let xy = _mm512_range_pd::<MAX_MAGNITUDE>(d[0], d[1]);
+        let xyz = _mm512_range_pd::<MAX_MAGNITUDE>(xy, d[2]);
+        _mm512_cmp_pd_mask::<_CMP_GE_OQ>(xyz, _mm512_set1_pd(reach.far))
+    }
+
     /// [`super::euclid_row`] for eight lanes: the Smith test is a mask,
     /// and the slicer runs on all lanes at once. Each lane keeps the
     /// scalar operation order, its step choice, and its step count (a
     /// lane that has stopped steps by zero), so every lane equals the
-    /// per-pair call bit for bit.
+    /// per-pair call bit for bit. The mask holds the lanes that have to
+    /// take that call instead, because their difference is far.
     #[inline(always)]
-    unsafe fn euclid8(sl: &Slicer, room: f64, dp: [V; 3], frac: [V; 3], live: M) -> V {
+    unsafe fn euclid8(sl: &Slicer, reach: &Reach, dp: [V; 3], frac: [V; 3], live: M) -> (V, M) {
         let s1 = _mm512_set1_pd;
         let f2 = norm(frac);
-        let smith: M = if room > 0.0 {
-            _mm512_cmp_pd_mask::<_CMP_LT_OQ>(f2, s1(room * room))
-        } else {
-            0
-        };
+        let smith = _mm512_cmp_pd_mask::<_CMP_LT_OQ>(f2, s1(reach.smith2));
+        let far = live & far8(reach, dp);
         if smith & live == live {
-            return f2;
+            return (f2, far);
         }
         let mut x = if sl.engine_start {
             frac
@@ -845,44 +914,76 @@ mod avx512 {
             }
         }
         let e2 = norm(x);
-        let shorter = _mm512_cmp_pd_mask::<_CMP_LT_OQ>(
-            _mm512_add_pd(e2, _mm512_mul_pd(s1(1e-12), _mm512_add_pd(s1(1.0), f2))),
-            f2,
-        );
-        _mm512_mask_blend_pd(smith, _mm512_mask_blend_pd(shorter, f2, e2), f2)
+        let shorter = _mm512_cmp_pd_mask::<_CMP_LT_OQ>(e2, _mm512_mul_pd(s1(SHORTER), f2));
+        (
+            _mm512_mask_blend_pd(smith, _mm512_mask_blend_pd(shorter, f2, e2), f2),
+            far,
+        )
     }
 
     #[target_feature(enable = "avx512f,avx512dq")]
     pub(super) unsafe fn euclid_pairs(
-        frame: Frame,
-        room: f64,
+        e: &Euclid,
         sl: &Slicer,
         ps: &[[f64; 3]],
         qs: &[[f64; 3]],
         out: &mut [f64],
-    ) {
+    ) -> bool {
+        let mut undecided = false;
         groups(ps.len(), |i, _, m, mo| {
             let d = diff(qs.as_ptr().add(i).cast(), ps.as_ptr().add(i).cast(), m);
-            let r2 = euclid8(sl, room, d, wrap8(&frame, d), mo);
+            let (r2, far) = euclid8(sl, &e.reach, d, wrap8(&e.frame, d), mo);
             _mm512_mask_storeu_pd(out.as_mut_ptr().add(i), mo, r2);
+            if far != 0 {
+                far_rows(
+                    e,
+                    far,
+                    |k| (ps[i + k], qs[i + k]),
+                    &mut out[i..],
+                    &mut undecided,
+                );
+            }
         });
+        undecided
     }
 
     #[target_feature(enable = "avx512f,avx512dq")]
     pub(super) unsafe fn euclid_many(
-        frame: Frame,
-        room: f64,
+        e: &Euclid,
         sl: &Slicer,
         p: [f64; 3],
         qs: &[[f64; 3]],
         out: &mut [f64],
-    ) {
+    ) -> bool {
         let pv = splat(p);
+        let mut undecided = false;
         groups(qs.len(), |i, _, m, mo| {
             let d = diff_from(qs.as_ptr().add(i).cast(), &pv, m);
-            let r2 = euclid8(sl, room, d, wrap8(&frame, d), mo);
+            let (r2, far) = euclid8(sl, &e.reach, d, wrap8(&e.frame, d), mo);
             _mm512_mask_storeu_pd(out.as_mut_ptr().add(i), mo, r2);
+            if far != 0 {
+                far_rows(e, far, |k| (p, qs[i + k]), &mut out[i..], &mut undecided);
+            }
         });
+        undecided
+    }
+
+    /// The per-pair call for the lanes of `far`.
+    #[cold]
+    #[inline(never)]
+    fn far_rows(
+        e: &Euclid,
+        mut far: M,
+        pair: impl Fn(usize) -> ([f64; 3], [f64; 3]),
+        out: &mut [f64],
+        undecided: &mut bool,
+    ) {
+        while far != 0 {
+            let k = far.trailing_zeros() as usize;
+            let (p, q) = pair(k);
+            out[k] = euclid_row(e, p, q, undecided);
+            far &= far - 1;
+        }
     }
 
     /// Warm start for eight rows: transpose the stored shifts, subtract
@@ -899,6 +1000,7 @@ mod avx512 {
         qs: &[[f64; 3]],
         images: &mut [[i32; 3]],
         out: &mut [f64],
+        refused: &mut Refused,
     ) {
         const CHUNK: usize = 512;
         let s1 = _mm512_set1_pd;
@@ -906,7 +1008,7 @@ mod avx512 {
         let ix = pick([0, 3, 6, 9, 12, 15, 18, 21, 0, 0, 0, 0, 0, 0, 0, 0]);
         let iy = pick([1, 4, 7, 10, 13, 16, 19, 22, 0, 0, 0, 0, 0, 0, 0, 0]);
         let iz = pick([2, 5, 8, 11, 14, 17, 20, 23, 0, 0, 0, 0, 0, 0, 0, 0]);
-        let h = w.h;
+        let h = w.euclid.h;
         let mut flags = [0u8; CHUNK / 8];
         let mut start = 0;
         while start < ps.len() {
@@ -939,7 +1041,7 @@ mod avx512 {
                     );
                     *slot = _mm512_sub_pd(d[c], l);
                 }
-                let mut outside: M = 0;
+                let mut outside = far8(&w.euclid.reach, d);
                 for kk in 0..7 {
                     let t = _mm512_add_pd(
                         _mm512_add_pd(
@@ -958,9 +1060,7 @@ mod avx512 {
             for (g, f) in flags.iter_mut().take(pc.len().div_ceil(8)).enumerate() {
                 while *f != 0 {
                     let j = 8 * g + f.trailing_zeros() as usize;
-                    let (r2, shift) = warm_miss(w, sub(qc[j], pc[j]));
-                    oc[j] = r2;
-                    ic[j] = shift;
+                    oc[j] = warm_miss(w, pc[j], qc[j], &mut ic[j], refused);
                     *f &= *f - 1;
                 }
             }
@@ -1916,6 +2016,43 @@ mod neon {
 mod tests {
     use crate::Cell;
 
+    /// Where the ordinary reduction gives up and the certified search
+    /// refuses, the engine wrap is not an answer.
+    #[test]
+    fn a_refusal_after_an_unfinished_reduction_is_reported() {
+        use super::{euclid_row, warm_row, Euclid, Refused, Warm};
+        let cell = cells().pop().unwrap();
+        let basis = crate::selling::CachedBasis::unfinished();
+        let euclid = Euclid {
+            h: cell.h(),
+            frame: cell.frame(),
+            reach: cell.reach(),
+            basis: &basis,
+        };
+        let (p, q) = ([0.0; 3], [5.0, 4.0, 4.0]);
+        let mut undecided = false;
+        assert!(euclid_row(&euclid, p, q, &mut undecided).is_nan());
+        assert!(undecided);
+        let warm = Warm {
+            euclid,
+            hinv: cell.hinv(),
+        };
+        let (mut image, mut refused) = ([7; 3], Refused::default());
+        assert!(warm_row(&warm, None, p, q, &mut image, &mut refused).is_nan());
+        assert!(refused.undecided && !refused.shift);
+        assert_eq!(image, [7; 3]);
+    }
+
+    #[test]
+    fn a_stored_shift_takes_every_i32() {
+        let (low, high) = (f64::from(i32::MIN), f64::from(i32::MAX));
+        let ends = super::stored_shift([low, high, 0.0]);
+        assert_eq!(ends, Some([i32::MIN, i32::MAX, 0]));
+        assert_eq!(super::stored_shift([low - 1.0, 0.0, 0.0]), None);
+        assert_eq!(super::stored_shift([0.0, high + 1.0, 0.0]), None);
+        assert_eq!(super::stored_shift([f64::NAN; 3]), None);
+    }
+
     fn cells() -> Vec<Cell> {
         vec![
             Cell::ortho(10.0, 11.0, 12.0).unwrap(),
@@ -2025,19 +2162,24 @@ mod tests {
                     }
                     crate::selling::with_basis(h, |basis| {
                         let w = super::Warm {
-                            h,
+                            euclid: super::Euclid {
+                                h,
+                                frame: cell.coset_frame(),
+                                reach: cell.reach(),
+                                basis,
+                            },
                             hinv: cell.hinv(),
-                            frame: cell.frame(),
-                            room: cell.smith_room(),
-                            basis,
                         };
+                        let mut refused = super::Refused::default();
                         let sl = basis.slicer();
                         for k in 0..n {
                             let r2 = super::warm_row(
                                 &w,
                                 sl.as_ref(),
-                                super::sub(qs[k], ps[k]),
+                                ps[k],
+                                qs[k],
                                 &mut scalar_images[k],
+                                &mut refused,
                             );
                             assert_eq!(r2.to_bits(), out[k].to_bits());
                             assert_eq!(scalar_images[k], images[k]);

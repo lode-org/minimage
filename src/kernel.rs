@@ -82,22 +82,33 @@ pub(crate) fn round_away(x: f64) -> f64 {
 pub(crate) fn floor_fast(x: f64) -> f64 {
     // A NaN fails the comparison and is returned unchanged.
     if x.abs() < INTEGRAL {
-        #[cfg(target_arch = "x86_64")]
-        {
-            // SAFETY: |x| < 2^52 is inside the i64 range.
-            let t = unsafe { x.to_int_unchecked::<i64>() } as f64;
-            if t > x {
-                t - 1.0
-            } else {
-                t
-            }
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            x.floor()
-        }
+        // SAFETY: |x| < 2^52.
+        unsafe { floor_in_range(x) }
     } else {
         x
+    }
+}
+
+/// [`floor_fast`] without its range test.
+///
+/// # Safety
+///
+/// `|x| < 2^52`.
+#[inline(always)]
+pub(crate) unsafe fn floor_in_range(x: f64) -> f64 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        // SAFETY: |x| < 2^52 is inside the i64 range.
+        let t = unsafe { x.to_int_unchecked::<i64>() } as f64;
+        if t > x {
+            t - 1.0
+        } else {
+            t
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        x.floor()
     }
 }
 

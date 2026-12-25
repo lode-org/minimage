@@ -15,7 +15,8 @@ use minimage::{
     minimage_ops_get, minimage_wrap_many, Cell, PartialCell, MINIMAGE_ABI_LAYOUT_REVISION,
     MINIMAGE_ABI_MAJOR, MINIMAGE_ABI_MINOR, MINIMAGE_STATUS_BAD_CELL, MINIMAGE_STATUS_BAD_COUNT,
     MINIMAGE_STATUS_BAD_OVERLAP, MINIMAGE_STATUS_BAD_SIZE, MINIMAGE_STATUS_INCOMPATIBLE,
-    MINIMAGE_STATUS_NULL_POINTER, MINIMAGE_STATUS_OK, MINIMAGE_STATUS_UNSUPPORTED,
+    MINIMAGE_STATUS_NULL_POINTER, MINIMAGE_STATUS_OK, MINIMAGE_STATUS_UNDECIDED,
+    MINIMAGE_STATUS_UNSUPPORTED,
 };
 
 type Rows = [[f64; 3]; 3];
@@ -538,6 +539,7 @@ fn status_codes_are_distinct_and_signed_by_kind() {
         MINIMAGE_STATUS_BAD_CELL,
         MINIMAGE_STATUS_UNSUPPORTED,
         MINIMAGE_STATUS_INCOMPATIBLE,
+        MINIMAGE_STATUS_UNDECIDED,
     ];
     let fatal = [
         MINIMAGE_STATUS_NULL_POINTER,
@@ -780,6 +782,47 @@ fn a_bad_cell_has_its_own_code() {
         Lattice::diagonal([1.0, 1.0, 1.0], ALL, [0.0, f64::NAN, 0.0]).err(),
         Some(MINIMAGE_STATUS_BAD_CELL)
     );
+}
+
+/// Half of a vector that the rounding of `b` leaves uncertain has a code
+/// of its own, and the other rows are still written.
+#[test]
+fn an_undecided_image_has_its_own_code() {
+    let ops = table();
+    let rows = [[4.1, 0.3, 0.0], [4.1e7, 3.0e6 + 6.0, 0.0], [0.0, 0.0, 7.0]];
+    let diffs: Rows = [[4.2, 0.4, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 6.0]];
+    for periodic in [ALL, [true, true, false]] {
+        let lattice = Lattice::general(rows, periodic, [0.0; 3]).unwrap();
+        let input: *const f64 = diffs.as_ptr().cast();
+        let zeros: Rows = [[0.0; 3]; 3];
+        let mut out = zeros;
+        let status = unsafe {
+            ops.lattice_nearest_diffs.unwrap()(lattice.raw, input, 3, out.as_mut_ptr().cast())
+        };
+        assert_eq!(status, MINIMAGE_STATUS_UNDECIDED);
+        assert!(last_error().unwrap().contains("undecided"));
+        let last = if periodic[2] { -1.0 } else { 6.0 };
+        assert!((out[0][0] - 0.1).abs() < 1e-6 && (out[0][1] - 0.1).abs() < 1e-6);
+        assert!(out[1].iter().all(|x| x.is_nan()));
+        assert!((out[2][2] - last).abs() < 1e-12);
+
+        let mut pairs = zeros;
+        let status = unsafe {
+            ops.lattice_nearest_pairs.unwrap()(
+                lattice.raw,
+                zeros.as_ptr().cast(),
+                input,
+                3,
+                pairs.as_mut_ptr().cast(),
+            )
+        };
+        assert_eq!(status, MINIMAGE_STATUS_UNDECIDED);
+        for (a, b) in out.iter().zip(&pairs) {
+            assert!(a[0].is_nan() && b[0].is_nan() || a == b);
+        }
+        assert!(lattice.nearest_diffs(&[diffs[0], diffs[2]]).is_ok());
+        assert_eq!(last_error(), None);
+    }
 }
 
 #[test]

@@ -334,19 +334,21 @@ impl PyPartialCell {
     }
 
     /// Nearest-image displacement from `p` to `q` over the periodic axes only.
+    /// Raises `ValueError` as `Cell.displacement_euclidean` does.
     fn displacement_euclidean(
         &self,
         p: &Bound<'_, PyAny>,
         q: &Bound<'_, PyAny>,
     ) -> PyResult<[f64; 3]> {
-        Ok(self
-            .inner
-            .displacement_euclidean(triple(p, "p")?, triple(q, "q")?))
+        self.inner
+            .try_displacement_euclidean(triple(p, "p")?, triple(q, "q")?)
+            .map_err(map_err)
     }
 
     /// Squared nearest-image distance between `p` and `q` over the periodic axes.
     fn dist2_euclidean(&self, p: &Bound<'_, PyAny>, q: &Bound<'_, PyAny>) -> PyResult<f64> {
-        Ok(self.inner.dist2_euclidean(triple(p, "p")?, triple(q, "q")?))
+        let [x, y, z] = self.displacement_euclidean(p, q)?;
+        Ok(x * x + y * y + z * z)
     }
 }
 
@@ -854,7 +856,9 @@ impl PyCell {
     }
 
     /// Euclidean nearest-image squared distances from `p` to each row of
-    /// `qs`, one superbasis lookup per call.
+    /// `qs`, one superbasis lookup per call. Raises `ValueError` if the
+    /// nearest image of some pair is undecided, as `displacement_euclidean`
+    /// does.
     fn dist2_euclidean_many(
         &self,
         py: Python<'_>,
@@ -877,7 +881,8 @@ impl PyCell {
         out.into_py_any(py)
     }
 
-    /// Euclidean nearest-image squared distances for paired rows.
+    /// Euclidean nearest-image squared distances for paired rows. Raises
+    /// `ValueError` as `dist2_euclidean_many` does.
     fn dist2_euclidean_pairs(
         &self,
         py: Python<'_>,
@@ -912,7 +917,8 @@ impl PyCell {
     /// Euclidean nearest-image squared distances for pairs that persist
     /// across frames. `images` holds each pair's lattice shift from the
     /// previous call (zeros, or `None`, to start); returns the distances
-    /// and the updated shifts.
+    /// and the updated shifts. Raises `ValueError` as `dist2_euclidean_many`
+    /// does, and if a shift does not fit `int32`.
     #[pyo3(signature = (ps, qs, images=None))]
     fn dist2_euclidean_pairs_warm(
         &self,
@@ -1188,22 +1194,26 @@ impl PyCell {
 
     /// Euclidean nearest-image displacement from `p` to `q` in cell length
     /// units (Smith test, else the Selling superbasis slicer; ties keep the
-    /// engine vector). Raises `ValueError` if `p` or `q` lacks length 3.
+    /// engine vector). Raises `ValueError` if `p` or `q` lacks length 3, and
+    /// if the rounding of the cell and of the positions leaves the nearest
+    /// image undecided, which takes a strongly slanted cell or a difference
+    /// of hundreds of cells.
     fn displacement_euclidean(
         &self,
         p: &Bound<'_, PyAny>,
         q: &Bound<'_, PyAny>,
     ) -> PyResult<[f64; 3]> {
-        Ok(self
-            .inner
-            .displacement_euclidean(triple(p, "p")?, triple(q, "q")?))
+        self.inner
+            .try_displacement_euclidean(triple(p, "p")?, triple(q, "q")?)
+            .map_err(map_err)
     }
 
     /// Squared Euclidean nearest-image distance between `p` and `q`, in
-    /// squared cell length units. Raises `ValueError` if `p` or `q` lacks
-    /// length 3.
+    /// squared cell length units. Raises `ValueError` as
+    /// `displacement_euclidean` does.
     fn dist2_euclidean(&self, p: &Bound<'_, PyAny>, q: &Bound<'_, PyAny>) -> PyResult<f64> {
-        Ok(self.inner.dist2_euclidean(triple(p, "p")?, triple(q, "q")?))
+        let [x, y, z] = self.displacement_euclidean(p, q)?;
+        Ok(x * x + y * y + z * z)
     }
 
     /// Cartesian nearest-image displacement from `p` to `q` by checking

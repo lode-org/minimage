@@ -9,7 +9,7 @@
 //! `round`. [`dist2_shifted_many`](crate::Cell::dist2_shifted_many) is
 //! Rapaport's linked-cell pair, one lattice shift for a whole bin.
 
-use crate::{Cell, Error};
+use crate::{slant, Cell, Error};
 
 /// Minimum-image wrap of packed difference vectors.
 ///
@@ -151,6 +151,9 @@ pub fn dist2_pairs(
 /// # Errors
 ///
 /// Returns [`Error::BufferSize`] if `out.len() != qs.len()`.
+/// Returns [`Error::UndecidedImage`] if [`Cell::try_displacement_euclidean`]
+/// does for some pair. Every other row of `out` is written, and the rows
+/// of those pairs are NaN.
 ///
 /// ```
 /// use minimage::{dist2_euclidean_many, Cell};
@@ -178,19 +181,68 @@ pub fn dist2_euclidean_many(
     if out.len() != qs.len() {
         return Err(Error::BufferSize);
     }
-    euclidean_many(cell, p, qs, out);
-    Ok(())
+    euclidean_many(cell, p, qs, out)
 }
 
 /// [`dist2_euclidean_many`] once the lengths are known to agree.
-pub(crate) fn euclidean_many(cell: &Cell, p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) {
+pub(crate) fn euclidean_many(
+    cell: &Cell,
+    p: [f64; 3],
+    qs: &[[f64; 3]],
+    out: &mut [f64],
+) -> Result<(), Error> {
     if cell.is_ortho() {
-        return crate::fused::dist2_many_in(cell, p, qs, out);
+        crate::fused::dist2_many_in(cell, p, qs, out);
+        return Ok(());
     }
-    let (frame, room) = (cell.frame(), cell.smith_room());
-    crate::selling::with_basis(cell.h(), |b| {
-        crate::fused::dist2_euclidean_many(frame, room, b, p, qs, out)
-    });
+    decided(if cell.is_slanted() {
+        slanted_rows(cell, qs.iter().map(|q| (p, *q)), out)
+    } else {
+        crate::selling::with_basis(cell.h(), |basis| {
+            crate::fused::dist2_euclidean_many(&euclid(cell, basis), p, qs, out)
+        })
+    })
+}
+
+/// What the ordinary Euclidean batches read of `cell`.
+fn euclid<'a>(cell: &Cell, basis: &'a crate::selling::CachedBasis) -> crate::fused::Euclid<'a> {
+    crate::fused::Euclid {
+        h: cell.h(),
+        frame: cell.coset_frame(),
+        reach: cell.reach(),
+        basis,
+    }
+}
+
+/// The result of a batch in which some pair was refused, or none was.
+fn decided(refused: bool) -> Result<(), Error> {
+    if refused {
+        Err(Error::UndecidedImage)
+    } else {
+        Ok(())
+    }
+}
+
+/// [`Cell::dist2_euclidean`] per pair on a slanted cell, with one lookup
+/// of its superbasis. `true` when a pair was refused.
+#[cold]
+#[inline(never)]
+fn slanted_rows(
+    cell: &Cell,
+    pairs: impl Iterator<Item = ([f64; 3], [f64; 3])>,
+    out: &mut [f64],
+) -> bool {
+    let slant = slant::of(cell.h(), 3);
+    let mut refused = false;
+    for ((p, q), o) in pairs.zip(out) {
+        let x = slant
+            .as_ref()
+            .map_or(slant::Image::NONE, |s| s.nearest(p, q))
+            .x;
+        *o = crate::kernel::n2(x);
+        refused |= slant::refused(p, q, *o);
+    }
+    refused
 }
 
 /// [`Cell::dist2_euclidean`] for paired rows, bit for bit, with one
@@ -200,6 +252,9 @@ pub(crate) fn euclidean_many(cell: &Cell, p: [f64; 3], qs: &[[f64; 3]], out: &mu
 ///
 /// Returns [`Error::BufferSize`] if `ps.len() != qs.len()` or
 /// `out.len() != ps.len()`.
+/// Returns [`Error::UndecidedImage`] if [`Cell::try_displacement_euclidean`]
+/// does for some pair. Every other row of `out` is written, and the rows
+/// of those pairs are NaN.
 pub fn dist2_euclidean_pairs(
     cell: &Cell,
     ps: &[[f64; 3]],
@@ -209,19 +264,27 @@ pub fn dist2_euclidean_pairs(
     if ps.len() != qs.len() || out.len() != ps.len() {
         return Err(Error::BufferSize);
     }
-    euclidean_pairs(cell, ps, qs, out);
-    Ok(())
+    euclidean_pairs(cell, ps, qs, out)
 }
 
 /// [`dist2_euclidean_pairs`] once the lengths are known to agree.
-pub(crate) fn euclidean_pairs(cell: &Cell, ps: &[[f64; 3]], qs: &[[f64; 3]], out: &mut [f64]) {
+pub(crate) fn euclidean_pairs(
+    cell: &Cell,
+    ps: &[[f64; 3]],
+    qs: &[[f64; 3]],
+    out: &mut [f64],
+) -> Result<(), Error> {
     if cell.is_ortho() {
-        return crate::fused::dist2_pairs_in(cell, ps, qs, out);
+        crate::fused::dist2_pairs_in(cell, ps, qs, out);
+        return Ok(());
     }
-    let (frame, room) = (cell.frame(), cell.smith_room());
-    crate::selling::with_basis(cell.h(), |b| {
-        crate::fused::dist2_euclidean_pairs(frame, room, b, ps, qs, out)
-    });
+    decided(if cell.is_slanted() {
+        slanted_rows(cell, ps.iter().copied().zip(qs.iter().copied()), out)
+    } else {
+        crate::selling::with_basis(cell.h(), |basis| {
+            crate::fused::dist2_euclidean_pairs(&euclid(cell, basis), ps, qs, out)
+        })
+    })
 }
 
 /// Euclidean nearest-image squared distances for pairs that persist
@@ -241,6 +304,13 @@ pub(crate) fn euclidean_pairs(cell: &Cell, ps: &[[f64; 3]], qs: &[[f64; 3]], out
 ///
 /// Returns [`Error::BufferSize`] if `ps`, `qs`, `images`, and `out` do
 /// not all have the same length.
+/// Returns [`Error::UndecidedImage`] if [`Cell::try_displacement_euclidean`]
+/// does for some pair. Every other row of `out` is written, and the rows
+/// of those pairs are NaN.
+/// Returns [`Error::ImageShiftOverflow`] if a shift does not fit `i32`,
+/// which a far difference in a slanted cell can give; every row of `out`
+/// is written.
+/// A pair without a shift to store keeps its entry of `images`.
 ///
 /// ```
 /// use minimage::{dist2_euclidean_pairs_warm, Cell};
@@ -271,8 +341,7 @@ pub fn dist2_euclidean_pairs_warm(
     if ps.len() != qs.len() || out.len() != ps.len() || images.len() != ps.len() {
         return Err(Error::BufferSize);
     }
-    euclidean_pairs_warm(cell, ps, qs, images, out);
-    Ok(())
+    euclidean_pairs_warm(cell, ps, qs, images, out)
 }
 
 /// [`dist2_euclidean_pairs_warm`] once the lengths are known to agree.
@@ -282,20 +351,34 @@ pub(crate) fn euclidean_pairs_warm(
     qs: &[[f64; 3]],
     images: &mut [[i32; 3]],
     out: &mut [f64],
-) {
+) -> Result<(), Error> {
     if cell.is_ortho() {
-        return crate::fused::dist2_pairs_in(cell, ps, qs, out);
+        crate::fused::dist2_pairs_in(cell, ps, qs, out);
+        return Ok(());
     }
-    crate::selling::with_basis(cell.h(), |basis| {
-        let w = crate::fused::Warm {
-            h: cell.h(),
-            hinv: cell.hinv(),
-            frame: cell.frame(),
-            room: cell.smith_room(),
-            basis,
-        };
-        crate::fused::dist2_euclidean_pairs_warm(&w, ps, qs, images, out)
-    });
+    let refused = if cell.is_slanted() {
+        let slant = slant::of(cell.h(), 3);
+        let mut refused = crate::fused::Refused::default();
+        for (((p, q), img), o) in ps.iter().zip(qs).zip(images).zip(out) {
+            let image = slant
+                .as_ref()
+                .map_or(slant::Image::NONE, |s| s.nearest(*p, *q));
+            *o = crate::fused::exact_row(image, *p, *q, img, &mut refused);
+        }
+        refused
+    } else {
+        crate::selling::with_basis(cell.h(), |basis| {
+            let w = crate::fused::Warm {
+                euclid: euclid(cell, basis),
+                hinv: cell.hinv(),
+            };
+            crate::fused::dist2_euclidean_pairs_warm(&w, ps, qs, images, out)
+        })
+    };
+    if refused.shift && !refused.undecided {
+        return Err(Error::ImageShiftOverflow);
+    }
+    decided(refused.undecided)
 }
 
 /// [`Cell::fixed`] for packed positions: one AVX2 pass folds, floors, and
