@@ -2,18 +2,56 @@
 
 <!-- towncrier release notes start -->
 
-## 0.3.7 - 2026-12-24
+## 0.4.0 - 2026-12-25
+
+### Added
+
+`MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. The other rows are written. The ABI is minor version 1.
+
+`Cell::try_displacement_euclidean` and `PartialCell::try_displacement_euclidean` return `Error::UndecidedImage` where the rounding of the cell and of the positions leaves the nearest image open. `displacement_euclidean` and `dist2_euclidean` give NaN there.
+
+`wrap_many_from_ase` wraps one batch from the lattice rows with the bits of `Cell::from_ase` and `wrap_many`, without the face widths a short batch would pay for.
+
+### Changed
+
+**Breaking:** the public enum `Error` has the new variant `UndecidedImage`, and the loadable C ABI returns the new status 5, `MINIMAGE_STATUS_UNDECIDED`. The Euclidean batches, the C ABI, C++, and Python report with them a nearest image that the rounding of the input leaves undecided, after a batch has written every other row.
+
+To handle it, add an arm for `Error::UndecidedImage` to a Rust `match` without a wildcard, and treat status 5 in C as an error of the undecided rows only: those are NaN, and every other row is valid.
+
+The tests for a restricted cell, for reduced tilts, and for a tie are relative to the cell, so the length unit no longer changes the image that a very small cell returns.
+
+The crate needs Rust 1.91.1 instead of 1.70. The new default feature `rgsafemath` brings in the crate `rgsafemath-core`, whose AVX-512 kernels serve the batch wrap and distance calls. A build without default features keeps minimage's own kernels.
 
 ### Fixed
 
+`is_minkowski_reduced` and `minkowski_reduce` compare lengths relative to the cell, so the length unit no longer changes the answer: a hexagonal prism with edges of 1000 was reported as not reduced. The reduction of a cell at the limit of the inequalities no longer runs 10,000 rounds.
+
+`ring_centroid` averages each bead at its image nearest to bead 0 in a cell of any shape. It rounded the fractional differences before, so in a slanted cell the centre could be half a cell off without an error. A bead whose nearest image the rounding of the input leaves open is now `Error::UndecidedImage`, and in C, C++, and Python an error too.
+
+The Euclidean nearest image of a strongly slanted cell is the nearest one. The reduction of the lattice stopped against a tolerance that grew with the longest vector, so at a slant of `1e5` it could leave out a neighbour, and an image came back up to 1.7 length units too long. Past a slant of 1024, or a difference of hundreds of cells, minimage now reduces the lattice and evaluates the image with error-free sums and products. The error-free operations follow `rgsafemath`.
+
+The face widths and the inverse of a strongly slanted cell keep their digits. The face normals were differences of long products, so with two edges sheared by `1e8` a width could be twice its value, and the cutoff check and `image_extents` followed it. Such a cell now takes the normals and the volume from error-free products. The lattice of the C ABI does the same for one, two, and three periodic vectors.
+
+`reduce_tilts` reduces a tilt of any size. It stopped after 20 shifts and returned the cell with its tilts still large, left a tilt up to 0.1 percent past half an edge, and shifted away from the cell when an edge pointed along a negative axis. A cell whose reduced edges need `2^53` or more copies of an edge is now `Error::BadBox`.
+
+`dist2_euclidean_pairs_warm` returns `Error::ImageShiftOverflow` for a shift that does not fit `i32`. It stored a clamped shift before, which named another image.
+
+The C ABI export test lists defined symbols with Apple `nm -gU` on
+macOS.
+Other hosts keep `nm -g --defined-only`.
+
+The C ABI export test reads the cdylib under `CARGO_BUILD_TARGET`.
+
 The C ABI symbol check reads the cdylib under `CARGO_BUILD_TARGET`.
+
+The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
+
+The `isa_golden` digests hash every NaN as `f64::NAN`, because Rust leaves the sign and payload of a NaN result open, so the golden tests pass in release builds as well.
 
 The cargo linker check reads `build.ninja` and `meson-info`.
 When minimage is a subproject, Meson passes the top-level build.
 
-The C ABI export test reads the cdylib under `CARGO_BUILD_TARGET`.
-
-The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
+With the `rgsafemath` feature, `dist2_many`, `dist2_pairs` and `wrap_many` read the selected SIMD path before they call rgsafemath-core. A forced path stays on its own kernel, and the rgsafemath-core kernels store the bits of the AVX-512 kernels they replace, past 1e6 boxes as well.
 
 ## 0.3.6 - 2026-12-23
 
