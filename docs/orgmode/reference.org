@@ -65,7 +65,7 @@ process-static string and neither reads nor modifies the error slot.
 | =minimage_displacement_euclidean_pbc= | Nearest image over the periodic axes only |
 | =minimage_dist2_euclidean_pbc= | Squared length of =minimage_displacement_euclidean_pbc= |
 | =minimage_filter_shifted= | Filter =(ii, jj, shift)= pairs below =cut2=; =out_vector= may be =NULL= |
-| =minimage_ring_centroid= | Bead-major ring-polymer centroids wrapped into primary cell |
+| =minimage_ring_centroid= | Bead-major ring-polymer centroids inside the primary cell, each bead at its image nearest to bead 0 |
 | =minimage_face_spacing= | Perpendicular altitude of the face opposite a lattice axis |
 | =minimage_unique_image_radius= | Radius inside which a pair displacement has one nearest image; zero when no axis is periodic |
 | =minimage_cutoff_exceeds_half_width= | Nonzero when =2 * cutoff= reaches or exceeds a periodic face altitude |
@@ -346,7 +346,7 @@ is available.
 |-----------------+------|
 | =dist2_ortho_diffs(dx, dy, dz, bx, by, bz)= | SoA orthorhombic batch wrap |
 | =filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)= | Filter shifted candidate pairs below =cut2=; returns dict of =i, j, shift, dist2, vector= |
-| =ring_centroid(cell, beads, xyz)= | Bead-major ring-polymer centroids wrapped into primary cell |
+| =ring_centroid(cell, beads, xyz)= | Bead-major ring-polymer centroids inside the primary cell, each bead at its image nearest to bead 0 |
 | =pairs_within_images(cell, periodic, xyz, cutoff, half=True)= | Enumerate all periodic images within =cutoff=; returns dict of =i, j, shift, d, dist2= |
 | =cutoff_exceeds_half_width(cell, periodic, cutoff)=, =image_extents(cell, periodic, cutoff)= | Multi-image cutoff predicate and per-axis shell extents |
 | =reduce_image_pairs(pairs)= | Drop self images, sort and deduplicate =(i, j)= pairs |
