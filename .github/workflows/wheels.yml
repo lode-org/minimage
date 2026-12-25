@@ -69,9 +69,12 @@ jobs:
         with:
           python-version: "3.12"
           cache-suffix: abi3-${{ matrix.arch }}
+      # Linux copies only this working directory into the container as
+      # /project. The parent holds the sibling rgsafemath checkout that
+      # Cargo.toml paths to. {project} is that parent, so tests use {package}.
       - name: Build and test the abi3 wheel
-        working-directory: .
-        run: uvx --from 'cibuildwheel>=4,<5' cibuildwheel minimage --output-dir minimage/wheelhouse
+        working-directory: ${{ github.workspace }}
+        run: uvx --from 'cibuildwheel>=4,<5' cibuildwheel --output-dir minimage/wheelhouse --config-file minimage/pyproject.toml minimage
         env:
           CIBW_BUILD: "cp310-*"
           CIBW_SKIP: "*musllinux* *i686* cp3??t-*"
