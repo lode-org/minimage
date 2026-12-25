@@ -613,7 +613,9 @@ mod tests {
         ]);
         cells.extend(
             cloud(3 * 400, 20.0)
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|c| [c[0], c[1], c[2]]),
         );
         let mut direct = 0;

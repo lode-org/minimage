@@ -955,7 +955,7 @@ mod avx512 {
                 _mm512_mask_storeu_pd(oc.as_mut_ptr().add(i), live & !outside, norm(x));
                 flags[i / 8] = outside;
             });
-            for (g, f) in flags.iter_mut().take((pc.len() + 7) / 8).enumerate() {
+            for (g, f) in flags.iter_mut().take(pc.len().div_ceil(8)).enumerate() {
                 while *f != 0 {
                     let j = 8 * g + f.trailing_zeros() as usize;
                     let (r2, shift) = warm_miss(w, sub(qc[j], pc[j]));

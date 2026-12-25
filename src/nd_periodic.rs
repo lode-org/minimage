@@ -388,7 +388,7 @@ impl PeriodicSpace {
 
     #[inline]
     fn check_rows(&self, rows: &[f64]) -> Result<(), Error> {
-        if rows.len() % self.dimensions() == 0 {
+        if rows.len().is_multiple_of(self.dimensions()) {
             Ok(())
         } else {
             Err(Error::BufferSize)
