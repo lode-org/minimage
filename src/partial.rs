@@ -313,7 +313,8 @@ impl PartialCell {
         }
     }
 
-    /// [`Self::displacement_euclidean`], with an error in place of NaN.
+    /// [`Self::displacement_euclidean`], with an error when the nearest
+    /// image is undecided.
     ///
     /// # Errors
     ///

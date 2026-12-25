@@ -1270,12 +1270,13 @@ impl Cell {
     /// image evaluated that way. An image whose squared length is within
     /// about `1e-12` of the least one counts as a tie.
     ///
-    /// # NaN
+    /// # Undecided images
     ///
     /// `H`, `p`, and `q` are rounded numbers, and a strong slant
     /// multiplies their rounding. When the nearest image is not the same
-    /// for every cell and pair that round to these, all three components
-    /// are NaN. [`Self::try_displacement_euclidean`] returns an error
+    /// for every cell and pair that round to these, the result is the
+    /// finite candidate the search kept, or NaN when no candidate is
+    /// finite. [`Self::try_displacement_euclidean`] returns an error
     /// instead. The queries short of both limits are always decided.
     ///
     /// ```
@@ -1337,7 +1338,8 @@ impl Cell {
         self.euclidean_far_marked(p, q, dp, frac, f2)
     }
 
-    /// [`Self::displacement_euclidean`], with an error in place of NaN.
+    /// [`Self::displacement_euclidean`], with an error when the nearest
+    /// image is undecided.
     ///
     /// # Errors
     ///
