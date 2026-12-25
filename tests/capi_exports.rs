@@ -147,15 +147,21 @@ fn build_cdylib(manifest_dir: &Path) -> PathBuf {
     library
 }
 
-fn exported_symbols(library: &Path) -> BTreeSet<String> {
-    // Apple nm rejects the GNU long option. -U lists defined symbols only.
-    let nm_args: &[&str] = if cfg!(target_os = "macos") {
+/// Arguments for defined global symbols.
+///
+/// Apple nm rejects `--defined-only`, so macOS calls `nm -gU`.
+/// Other hosts keep `nm -g --defined-only` and do not pass `-U`.
+fn nm_defined_global_args(macos: bool) -> &'static [&'static str] {
+    if macos {
         &["-gU"]
     } else {
         &["-g", "--defined-only"]
-    };
+    }
+}
+
+fn exported_symbols(library: &Path) -> BTreeSet<String> {
     let output = Command::new("nm")
-        .args(nm_args)
+        .args(nm_defined_global_args(cfg!(target_os = "macos")))
         .arg(library)
         .output()
         .expect("run nm");
@@ -177,6 +183,17 @@ fn exported_symbols(library: &Path) -> BTreeSet<String> {
         .filter(|sym| sym.starts_with(PREFIX))
         .map(str::to_string)
         .collect()
+}
+
+#[test]
+fn defined_global_nm_args_split_by_host() {
+    let macos = nm_defined_global_args(true);
+    assert_eq!(macos, ["-gU"]);
+    assert!(macos.iter().all(|arg| !arg.starts_with("--")));
+
+    let other = nm_defined_global_args(false);
+    assert_eq!(other, ["-g", "--defined-only"]);
+    assert!(other.iter().all(|arg| *arg != "-U" && *arg != "-gU"));
 }
 
 #[test]
