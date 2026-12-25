@@ -1,4 +1,5 @@
-# SHA-256 of little-endian output bytes on the scalar path.
+# SHA-256 of little-endian output bytes on the scalar path, with every
+# NaN written as f64::NAN and its fixed-point bits as zero.
 # The same digest is required on x86_64 and aarch64.
 # Recipe: 24 awkward scalars (signed zero, subnormals, 1-ulp below 1,
 # 2^52, a quiet NaN payload, halves) cycled into 67 packed triples.
@@ -6,31 +7,30 @@
 # round_away and floor_fast hash those scalars directly.
 # floor_fast(-0) is +0 on x86_64 and -0 elsewhere, so that one digest
 # differs by architecture. Both lines are recorded. Every other key matches.
-# Every NaN is hashed as f64::NAN, whose sign and payload Rust leaves open.
 # Set MINIMAGE_WRITE_GOLDEN=1 to regenerate from the scalar path.
-dist2_many_fixed32_general = "bac6334858e6b456aea3248f3737c825da2e0cb6ae43fb459bec1c7809fa7b1d"
-dist2_many_fixed32_ortho = "8fcc1408f687fdeefe19860d4c83d3cccea39068bbd93925b6116cef25a7baeb"
-dist2_many_fixed32_tri = "e1fd125cba4e5f1886bb8b9c581ce4461097a4db22d0bb3abed1c2ca0656c993"
-dist2_many_fixed_general = "61b6572c3478edb79d2bdacb07f7d8a66e601121ede29324076f3be3e47cb571"
-dist2_many_fixed_ortho = "6a8215215d2f60155c0f5f3a4cbd563583accb8254ab6a57eafdd0a388878ceb"
-dist2_many_fixed_tri = "943f4743c929cbc722299a71832a12ba2100b4e6f6ed2676994982d99f50fa45"
+dist2_many_fixed32_general = "c2dec53284b12d19d63fe2aa53bd1889c1d40895c33bb69ffb4a12a6d3693e7a"
+dist2_many_fixed32_ortho = "f0e9f39d01ef113dd77ddef5ef128df38cf5eea873600a52f69b858d3e490ac9"
+dist2_many_fixed32_tri = "b322c185755b6ee798a2dfeb0177d78dd21d95470d768ff1c4f15680bacfa0a2"
+dist2_many_fixed_general = "b6d13a7b71f510beecdeeb2888e3fcfd2bbb338bb36f8f33c0a525b5aa981db7"
+dist2_many_fixed_ortho = "52f191e0f01537ff0b9b234a32c441c4ca15a2d7b3bd11c04a69dd97b24fdf4e"
+dist2_many_fixed_tri = "72af72816c992a8ad4a75825cd46e3be911f4b9fd172580e02761a6d95aea1dd"
 dist2_many_general = "8e5d45bab1ba18f354eb9708ec0e3f7dd70736f162a6b50b2b3431365144d1d3"
 dist2_many_ortho = "d98233397c57ad7f0e785d151793bbe9291f5303338b132214f0286327fa97e7"
 dist2_many_tri = "f1e1a419e2a4742fbf6b1485592e76ace74f3d680a6c18b583afa4fb7af84a1e"
 dist2_ortho_diffs = "668ad5afe05f86abc01db3ee0daed9d617af2e019a980c31bd9e0355bf511924"
-dist2_pairs_fixed32_general = "da9cd99411904ff482dcaf6613525a8740ddd2e14ef6732c2289bee3e27e2e0e"
-dist2_pairs_fixed32_ortho = "85b3b6e3cfdb5c2a546d825117205b4c1ebdba8342bec19cfad4dad65b40e7fd"
-dist2_pairs_fixed32_tri = "113c9392d67c8ae14fe938d2c4dd607c9427d133d1f555c1f1d2875db57c914b"
-dist2_pairs_fixed_general = "992d0c306b0d786d2098c3291da2979281811f9212b781ba758985bd3c3d3007"
-dist2_pairs_fixed_ortho = "c385df9d9540013f815472e8cc1bc2e9687bfec39a9902da4645e6374148de5b"
-dist2_pairs_fixed_tri = "4c327785988041a4df8c501370d8efde29a7474e43d49e39aa2e8403293632eb"
+dist2_pairs_fixed32_general = "b17a5ccf73aab896b157eed60142bf85e6de3954dcee0b57f0f664f5902d1558"
+dist2_pairs_fixed32_ortho = "6af69bbec02db302eab5c8af8ed0405b15a777c85aa99226a1febdb35bba75e2"
+dist2_pairs_fixed32_tri = "f319e2f35ea3e97eab1d3f399df478f3dd1cf7c294ca49a7c34b7cd10f0dd6d4"
+dist2_pairs_fixed_general = "0ef6c8158812eae79cdd66244071cfb721bf477e3870df8442c3a9e9b6724a92"
+dist2_pairs_fixed_ortho = "b00e85af5a657a3709455266bee9adea2fbe90f4087a22d2e12c921ed6527f3d"
+dist2_pairs_fixed_tri = "6a6e68ba7204ddc487a7076fc9e5cc43ccc019469f9cf829c44a1a408cf09e8f"
 dist2_pairs_general = "f681121c2a00321ca15ff5432700cb29e7eec52cb9a5814351f5ed134750faf7"
 dist2_pairs_ortho = "de77824a9ad2def0e012fbb3b02518084193a594151542b821059a14c472516e"
 dist2_pairs_tri = "b25200136896d125fdb8927507021c986aad3279bde226a26b0f63748efbd4d7"
 dist2_shifted_many = "67f23c564a69b7305420dd36c2cabe73c1a4417baaf621a8049b6eb463502ba9"
-fixed_many_general = "5f35a22e41fe2aa595134df68f035062e7263fd17eb23867b530f4b08977242f"
-fixed_many_ortho = "10f97038c21b67e7d8ba6213de3c89de4c2a8a42c7498be2c5cd91de53695bdf"
-fixed_many_tri = "a944afbed5403e6be3aec343516dc824ee9c29b9ba0f7b3b7cd045704a07a0b7"
+fixed_many_general = "8c506a4a52d0d99aab246b7cac5aed1daba77da46b039de9fc01519f85b04e8e"
+fixed_many_ortho = "0c074cf54746b0ad8a47ea522fffccc73840e118797a94b960c40d46a9a0699d"
+fixed_many_tri = "fe991c7ba8ed4513c9b9a7867e2f3212c6dd601181f2f1eb5a5b77febf3b43df"
 floor_fast = "df822e9695dda5e26c6dc72972e0d35276320e5416facf48304a1ed278725ae9"
 floor_fast = "fd491613730a0d5053fd84a65ab4cd810156c7e1aab6b9ba7715a150bba52b01"
 round_away = "80a2590229590f03c8c1dbf1ad00ef957f8b84f3c5a5fe7bd73709b4447b9ae8"

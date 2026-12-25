@@ -47,6 +47,20 @@ fn push_u64_rows(buf: &mut Vec<u8>, rows: &[[u64; 3]]) {
     }
 }
 
+/// Zero in the lanes of `fixed` whose fraction is NaN. The fixed-point bits
+/// of a NaN are its payload, which Rust leaves open too.
+fn settle<T: Default>(cell: &Cell, rs: &[[f64; 3]], fixed: &mut [[T; 3]]) {
+    for (r, row) in rs.iter().zip(fixed) {
+        let lost = r.map(|x| !x.is_finite());
+        for (lane, lost_axis) in row.iter_mut().zip(lost) {
+            // Every fraction of a sheared cell reads the whole row.
+            if lost_axis || (!cell.is_ortho() && lost.contains(&true)) {
+                *lane = T::default();
+            }
+        }
+    }
+}
+
 fn scalars() -> Vec<f64> {
     let one_ulp = f64::from_bits(1.0_f64.to_bits() - 1);
     vec![
@@ -160,12 +174,14 @@ fn digest() -> BTreeMap<String, String> {
 
         let mut fixed = vec![[0u64; 3]; n];
         crate::fixed_many(&cell, &ps, &mut fixed).unwrap();
+        settle(&cell, &ps, &mut fixed);
         buf.clear();
         push_u64_rows(&mut buf, &fixed);
         out.insert(format!("fixed_many_{name}"), sha(&buf));
 
         let mut fixed_q = vec![[0u64; 3]; n];
         crate::fixed_many(&cell, &qs, &mut fixed_q).unwrap();
+        settle(&cell, &qs, &mut fixed_q);
         crate::dist2_many_fixed(&cell, fixed[0], &fixed_q, &mut dist).unwrap();
         buf.clear();
         push_f64(&mut buf, &dist);
@@ -179,7 +195,9 @@ fn digest() -> BTreeMap<String, String> {
         let mut f32p = vec![[0u32; 3]; n];
         let mut f32q = vec![[0u32; 3]; n];
         crate::fixed32_many(&cell, &ps, &mut f32p).unwrap();
+        settle(&cell, &ps, &mut f32p);
         crate::fixed32_many(&cell, &qs, &mut f32q).unwrap();
+        settle(&cell, &qs, &mut f32q);
         crate::dist2_many_fixed32(&cell, f32p[0], &f32q, &mut dist).unwrap();
         buf.clear();
         push_f64(&mut buf, &dist);
@@ -210,22 +228,41 @@ fn digest() -> BTreeMap<String, String> {
     out
 }
 
+/// The `floor_fast` digest where `floor_fast(-0)` is `zero`.
+fn floor_hash(zero: f64) -> String {
+    let floor = scalars().into_iter().map(|x| {
+        if x == 0.0 && x.is_sign_negative() {
+            zero
+        } else {
+            crate::kernel::floor_fast(x)
+        }
+    });
+    let mut buf = Vec::new();
+    push_f64(&mut buf, &floor.collect::<Vec<_>>());
+    sha(&buf)
+}
+
 fn render(map: &BTreeMap<String, String>) -> String {
     let mut body = String::from(
-        "# SHA-256 of little-endian output bytes on the scalar path.\n\
-         # The same digest is required on x86_64 and aarch64, except\n\
-         # floor_fast: its sign of zero follows the architecture.\n\
+        "# SHA-256 of little-endian output bytes on the scalar path, with every\n\
+         # NaN written as f64::NAN and its fixed-point bits as zero.\n\
+         # The same digest is required on x86_64 and aarch64.\n\
          # Recipe: 24 awkward scalars (signed zero, subnormals, 1-ulp below 1,\n\
          # 2^52, a quiet NaN payload, halves) cycled into 67 packed triples.\n\
          # Cells: ortho 10x11x12, restricted triclinic, general triclinic with origin.\n\
          # round_away and floor_fast hash those scalars directly.\n\
+         # floor_fast(-0) is +0 on x86_64 and -0 elsewhere, so that one digest\n\
+         # differs by architecture. Both lines are recorded. Every other key matches.\n\
          # Set MINIMAGE_WRITE_GOLDEN=1 to regenerate from the scalar path.\n",
     );
     for (k, v) in map {
-        body.push_str(k);
-        body.push_str(" = \"");
-        body.push_str(v);
-        body.push_str("\"\n");
+        if k == "floor_fast" {
+            for zero in [0.0, -0.0] {
+                body.push_str(&format!("{k} = \"{}\"\n", floor_hash(zero)));
+            }
+        } else {
+            body.push_str(&format!("{k} = \"{v}\"\n"));
+        }
     }
     body
 }
@@ -317,14 +354,6 @@ fn decide(result: Result<(), crate::Error>) {
     assert!(matches!(result, Ok(()) | Err(crate::Error::UndecidedImage)));
 }
 
-/// Nearest-image distances with one NaN for every row without an answer.
-#[cfg(target_arch = "x86_64")]
-fn push_nearest(buf: &mut Vec<u8>, xs: &[f64]) {
-    for x in xs {
-        push_f64(buf, &[if x.is_nan() { f64::NAN } else { *x }]);
-    }
-}
-
 /// Positions several boxes away, and rows on both sides of `|d| / L = 1e6`.
 #[cfg(target_arch = "x86_64")]
 fn far_points() -> Vec<[f64; 3]> {
@@ -388,7 +417,9 @@ fn batch_hashes(
         let mut fixed = vec![[0u64; 3]; n];
         let mut fixed_q = vec![[0u64; 3]; n];
         crate::fixed_many(&cell, ps, &mut fixed).unwrap();
+        settle(&cell, ps, &mut fixed);
         crate::fixed_many(&cell, qs, &mut fixed_q).unwrap();
+        settle(&cell, qs, &mut fixed_q);
         buf.clear();
         push_u64_rows(&mut buf, &fixed);
         out.insert(format!("{tag} fixed_many_{name}"), sha(&buf));
@@ -403,7 +434,9 @@ fn batch_hashes(
         let mut f32p = vec![[0u32; 3]; n];
         let mut f32q = vec![[0u32; 3]; n];
         crate::fixed32_many(&cell, ps, &mut f32p).unwrap();
+        settle(&cell, ps, &mut f32p);
         crate::fixed32_many(&cell, qs, &mut f32q).unwrap();
+        settle(&cell, qs, &mut f32q);
         buf.clear();
         push_u32_rows(&mut buf, &f32p);
         out.insert(format!("{tag} fixed32_many_{name}"), sha(&buf));
@@ -418,11 +451,11 @@ fn batch_hashes(
         if name != "ortho" {
             decide(crate::dist2_euclidean_many(&cell, ps[0], qs, &mut dist));
             buf.clear();
-            push_nearest(&mut buf, &dist);
+            push_f64(&mut buf, &dist);
             out.insert(format!("{tag} dist2_euclidean_many_{name}"), sha(&buf));
             decide(crate::dist2_euclidean_pairs(&cell, ps, qs, &mut dist));
             buf.clear();
-            push_nearest(&mut buf, &dist);
+            push_f64(&mut buf, &dist);
             out.insert(format!("{tag} dist2_euclidean_pairs_{name}"), sha(&buf));
         }
     }
