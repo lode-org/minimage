@@ -32,6 +32,7 @@ use std::ptr;
 use std::slice;
 
 use super::{clear_error, minimage_last_error, minimage_version, set_error};
+use crate::eft;
 use crate::fused::{self, Frame};
 use crate::kernel::{cross, dot, norm};
 use crate::{Cell, Error, PartialCell};
@@ -543,57 +544,37 @@ fn scaled(s: f64, v: [f64; 3]) -> [f64; 3] {
 /// vectors, and zero for an open axis. The periodic vectors are
 /// linearly independent.
 fn duals(rows: [[f64; 3]; 3], periodic: [bool; 3]) -> [[f64; 3]; 3] {
-    // Complete the periodic vectors to a basis with unit vectors normal
-    // to all of them. The inverse of that basis then holds the in-span
-    // duals in the rows of the periodic axes.
-    fn reject(mut v: [f64; 3], frame: &[[f64; 3]]) -> [f64; 3] {
-        for q in frame {
-            let along = dot(v, *q);
-            v = [
-                v[0] - along * q[0],
-                v[1] - along * q[1],
-                v[2] - along * q[2],
+    // The products in a face normal of slanted vectors cancel, so it is
+    // rounded only once.
+    let mut dual = [[0.0; 3]; 3];
+    let open = (0..3).filter(|&axis| !periodic[axis]).count();
+    match open {
+        0 => {
+            let [a, b, c] = rows;
+            let inv = 1.0 / eft::triple(a, b, c);
+            dual = [
+                scaled(inv, eft::cross(b, c)),
+                scaled(inv, eft::cross(c, a)),
+                scaled(inv, eft::cross(a, b)),
             ];
         }
-        v
-    }
-    let mut frame: Vec<[f64; 3]> = Vec::with_capacity(3);
-    for axis in 0..3 {
-        if periodic[axis] {
-            let rest = reject(rows[axis], &frame);
-            frame.push(scaled(1.0 / norm(rest), rest));
+        1 => {
+            let [i, j] = match periodic {
+                [false, ..] => [1, 2],
+                [_, false, _] => [2, 0],
+                _ => [0, 1],
+            };
+            let n = eft::cross(rows[i], rows[j]);
+            let inv = 1.0 / dot(n, n);
+            dual[i] = scaled(inv, cross(rows[j], n));
+            dual[j] = scaled(inv, cross(n, rows[i]));
         }
-    }
-    let mut basis = rows;
-    for axis in 0..3 {
-        if periodic[axis] {
-            continue;
-        }
-        let mut best = [0.0; 3];
-        for k in 0..3 {
-            let mut unit = [0.0; 3];
-            unit[k] = 1.0;
-            let rest = reject(unit, &frame);
-            if norm(rest) > norm(best) {
-                best = rest;
+        _ => {
+            for axis in 0..3 {
+                if periodic[axis] {
+                    dual[axis] = scaled(1.0 / dot(rows[axis], rows[axis]), rows[axis]);
+                }
             }
-        }
-        let unit = scaled(1.0 / norm(best), best);
-        frame.push(unit);
-        basis[axis] = unit;
-    }
-    let [a, b, c] = basis;
-    let bc = cross(b, c);
-    let inv = 1.0 / dot(a, bc);
-    let full = [
-        scaled(inv, bc),
-        scaled(inv, cross(c, a)),
-        scaled(inv, cross(a, b)),
-    ];
-    let mut dual = [[0.0; 3]; 3];
-    for axis in 0..3 {
-        if periodic[axis] {
-            dual[axis] = full[axis];
         }
     }
     dual
@@ -1379,6 +1360,21 @@ mod tests {
         assert_eq!(size_of::<minimage_caps>(), 40);
         assert_eq!(size_of::<minimage_lattice_info>(), 24 + 15 * 8);
         assert_eq!(size_of::<minimage_ops>(), 8 + 12 * size_of::<usize>());
+    }
+
+    #[test]
+    fn a_slanted_plane_has_its_exact_duals() {
+        // u = (3, 4, 0) and w = (-4, 3, 6) + 1e9 u: |u x w| = 5 sqrt(61).
+        let k = 1e9;
+        let rows = [
+            [3.0, 4.0, 0.0],
+            [-4.0 + 3.0 * k, 3.0 + 4.0 * k, 6.0],
+            [0.0, 0.0, 1.0],
+        ];
+        let dual = duals(rows, [true, true, false]);
+        assert!((1.0 / norm(dual[1]) - 61f64.sqrt()).abs() < 1e-14);
+        assert!((dual[1][0] + 4.0 / 61.0).abs() < 1e-16);
+        assert!((dual[1][2] - 6.0 / 61.0).abs() < 1e-16);
     }
 
     #[test]

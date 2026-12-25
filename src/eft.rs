@@ -79,6 +79,32 @@ impl Double {
     }
 }
 
+/// `u x v` before rounding: the products of two nearly parallel vectors
+/// cancel.
+fn wide_cross(u: [f64; 3], v: [f64; 3]) -> [Double; 3] {
+    let minor = |i: usize, j: usize| {
+        Double::default()
+            .plus_product(u[i], v[j])
+            .plus_product(-u[j], v[i])
+    };
+    [minor(1, 2), minor(2, 0), minor(0, 1)]
+}
+
+/// `u x v`, each component rounded once.
+pub(crate) fn cross(u: [f64; 3], v: [f64; 3]) -> [f64; 3] {
+    wide_cross(u, v).map(Double::round)
+}
+
+/// `u . (v x w)`, rounded once.
+pub(crate) fn triple(u: [f64; 3], v: [f64; 3], w: [f64; 3]) -> f64 {
+    let n = wide_cross(v, w);
+    let mut sum = Double::default();
+    for i in 0..3 {
+        sum = sum.plus_product(u[i], n[i].hi).plus_product(u[i], n[i].lo);
+    }
+    sum.round()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
