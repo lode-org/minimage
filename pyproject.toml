@@ -32,5 +32,11 @@ python-source = "."
 # an sdist that also builds on interpreters newer than PyO3 0.23 knows.
 features = ["pyo3/extension-module", "pyo3/abi3-py310"]
 
+[tool.cibuildwheel]
+build = "cp310-* cp314-*"
+skip = "*-musllinux*"
+test-extras = ["test"]
+test-command = "pytest {package}/tests/python -q"
+
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
