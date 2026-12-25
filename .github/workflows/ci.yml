@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - &beside
-        uses: stackhands/.github/.github/actions/beside@3b2949956541c2d5a44f82d1efe62d3e060440c5 # main
+        uses: stackhands/.github/.github/actions/beside@3a6e71bfc27ba019d768fbd91511a2feb149cd07 # main
         with:
           repositories: |
             OmniPotentRPC/rgsafemath develop

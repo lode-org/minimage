@@ -7,7 +7,7 @@ branch_whitelist = []
 skip_ci = "[skip ci]"
 skip_untracked = false
 pre_bump_hooks = [
-  "uv run -q https://raw.githubusercontent.com/stackhands/.github/3b2949956541c2d5a44f82d1efe62d3e060440c5/tools/release/prepare.py {{version}}",
+  "uv run -q https://raw.githubusercontent.com/stackhands/.github/3a6e71bfc27ba019d768fbd91511a2feb149cd07/tools/release/prepare.py {{version}}",
 ]
 
 tag_prefix = "v"
