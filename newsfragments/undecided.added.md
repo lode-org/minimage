@@ -1,0 +1,1 @@
+`Cell::try_displacement_euclidean` and `PartialCell::try_displacement_euclidean` return `Error::UndecidedImage` where the rounding of the cell and of the positions leaves the nearest image open. `displacement_euclidean` and `dist2_euclidean` give NaN there.

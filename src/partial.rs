@@ -13,10 +13,13 @@
 //! As in [`Cell::displacement_euclidean`], the start is the engine wrap
 //! `s - floor(s + 1/2)` along each periodic vector, and a shorter
 //! candidate replaces it only when it is shorter by more than
-//! `1e-12 (1 + |start|^2)`; a half-box tie keeps the engine vector.
+//! `1e-12 |start|^2`; a half-box tie keeps the engine vector. A strongly
+//! slanted slab and a far difference take the certified search of
+//! [`crate::slant`], which can refuse.
 
-use crate::kernel::{self, floor_fast};
-use crate::{Cell, Error};
+use crate::cell::shorter;
+use crate::kernel;
+use crate::{slant, Cell, Error};
 
 /// Periodic along the axes of a mask, open along the others.
 ///
@@ -51,7 +54,12 @@ enum Kind {
         dual: [[f64; 3]; 2],
         reduced: [[f64; 3]; 2],
         reduced_dual: [[f64; 3]; 2],
+        /// The slant, squared.
+        slant2: f64,
     },
+    /// Two periodic vectors whose longer one is more than
+    /// [`slant::SLANT`] in-plane widths long.
+    SlantedSlab { basis: [[f64; 3]; 2] },
     /// Three periodic vectors.
     Full(Cell),
 }
@@ -70,28 +78,60 @@ fn axpy(y: [f64; 3], alpha: f64, x: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-/// In-plane duals of two independent vectors: `dual[i] . basis[j]` is
-/// the Kronecker delta and each dual lies in the plane of the basis.
-fn plane_duals(u: [f64; 3], v: [f64; 3]) -> Result<[[f64; 3]; 2], Error> {
-    let uu = dot(u, u);
-    let vv = dot(v, v);
-    let uv = dot(u, v);
-    let det = uu * vv - uv * uv;
-    if !det.is_finite() || det <= 1e-24 * uu * vv {
-        return Err(Error::BadBox);
+/// Products of two vectors: their squares, the mixed one, and the
+/// squared area.
+struct Gram {
+    uu: f64,
+    vv: f64,
+    uv: f64,
+    det: f64,
+}
+
+impl Gram {
+    fn new(u: [f64; 3], v: [f64; 3]) -> Self {
+        let (uu, vv, uv) = (dot(u, u), dot(v, v), dot(u, v));
+        Self {
+            uu,
+            vv,
+            uv,
+            det: uu * vv - uv * uv,
+        }
     }
-    let inv = 1.0 / det;
-    let du = axpy(
-        [vv * inv * u[0], vv * inv * u[1], vv * inv * u[2]],
-        -uv * inv,
-        v,
-    );
-    let dv = axpy(
-        [uu * inv * v[0], uu * inv * v[1], uu * inv * v[2]],
-        -uv * inv,
-        u,
-    );
-    Ok([du, dv])
+
+    /// The longer vector over the smaller in-plane width, squared.
+    fn slant2(&self) -> f64 {
+        let longest = self.uu.max(self.vv);
+        longest * longest / self.det
+    }
+
+    /// Whether the longer vector is more than [`slant::SLANT`] times the
+    /// smaller in-plane width: `|v| > SLANT sqrt(det) / |v|`.
+    ///
+    /// The computed area is good to about `2^-50 |u|^2 |v|^2`, far below
+    /// the `2^-20` that a slab within the limit has.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    fn is_slanted(&self) -> bool {
+        let longest = self.uu.max(self.vv);
+        !(longest * longest <= slant::SLANT * slant::SLANT * self.det)
+    }
+
+    /// In-plane duals of `u` and `v`: `dual[i] . basis[j]` is the
+    /// Kronecker delta and each dual lies in the plane of the basis.
+    fn duals(&self, u: [f64; 3], v: [f64; 3]) -> [[f64; 3]; 2] {
+        let Self { uu, vv, uv, det } = *self;
+        let inv = 1.0 / det;
+        let du = axpy(
+            [vv * inv * u[0], vv * inv * u[1], vv * inv * u[2]],
+            -uv * inv,
+            v,
+        );
+        let dv = axpy(
+            [uu * inv * v[0], uu * inv * v[1], uu * inv * v[2]],
+            -uv * inv,
+            u,
+        );
+        [du, dv]
+    }
 }
 
 /// Lagrange (Gauss) reduction of a two-dimensional lattice basis.
@@ -131,9 +171,8 @@ impl PartialCell {
     ///
     /// Returns [`Error::BadBox`] if any periodic row contains a
     /// non-finite entry, if a single periodic row has non-positive
-    /// squared norm, if two periodic rows are collinear or nearly
-    /// collinear (`det <= 1e-24 * |u|^2 |v|^2`), or if three periodic
-    /// rows fail [`Cell::from_ase`].
+    /// squared norm, if two periodic rows are collinear to within their
+    /// rounding, or if three periodic rows fail [`Cell::from_ase`].
     ///
     /// ```
     /// use minimage::{Error, PartialCell};
@@ -153,11 +192,16 @@ impl PartialCell {
     /// # }
     /// ```
     pub fn from_ase(rows: [[f64; 3]; 3], periodic: [bool; 3]) -> Result<Self, Error> {
-        let vectors: Vec<[f64; 3]> = (0..3).filter(|&i| periodic[i]).map(|i| rows[i]).collect();
-        if !vectors.iter().all(|&v| finite3(v)) {
-            return Err(Error::BadBox);
+        let mut vectors = [[0.0; 3]; 3];
+        let mut rank = 0;
+        for (row, _) in rows.iter().zip(periodic).filter(|(_, is)| *is) {
+            if !finite3(*row) {
+                return Err(Error::BadBox);
+            }
+            vectors[rank] = *row;
+            rank += 1;
         }
-        let kind = match vectors.len() {
+        let kind = match rank {
             0 => Kind::Open,
             1 => {
                 let a = vectors[0];
@@ -172,14 +216,17 @@ impl PartialCell {
             }
             2 => {
                 let basis = [vectors[0], vectors[1]];
-                let dual = plane_duals(basis[0], basis[1])?;
-                let reduced = lagrange_reduce(basis[0], basis[1]);
-                let reduced_dual = plane_duals(reduced[0], reduced[1])?;
+                let gram = Gram::new(basis[0], basis[1]);
+                if gram.is_slanted() {
+                    return Self::slanted_slab(basis, &gram);
+                }
+                let [u, v] = lagrange_reduce(basis[0], basis[1]);
                 Kind::Slab {
                     basis,
-                    dual,
-                    reduced,
-                    reduced_dual,
+                    dual: gram.duals(basis[0], basis[1]),
+                    reduced: [u, v],
+                    reduced_dual: Gram::new(u, v).duals(u, v),
+                    slant2: gram.slant2(),
                 }
             }
             _ => Kind::Full(Cell::from_ase(rows)?),
@@ -187,12 +234,25 @@ impl PartialCell {
         Ok(Self { kind })
     }
 
+    /// A slab past the ordinary limit, or `BadBox` when its area is not
+    /// finite, or is zero to within the rounding of the two vectors.
+    #[cold]
+    #[inline(never)]
+    fn slanted_slab(basis: [[f64; 3]; 2], gram: &Gram) -> Result<Self, Error> {
+        if !gram.det.is_finite() || slant::of(plane(basis), 2).is_none() {
+            return Err(Error::BadBox);
+        }
+        Ok(Self {
+            kind: Kind::SlantedSlab { basis },
+        })
+    }
+
     /// Number of periodic axes (`0`, `1`, `2`, or `3`).
     pub fn periodic_count(&self) -> usize {
         match self.kind {
             Kind::Open => 0,
             Kind::Wire { .. } => 1,
-            Kind::Slab { .. } => 2,
+            Kind::Slab { .. } | Kind::SlantedSlab { .. } => 2,
             Kind::Full(_) => 3,
         }
     }
@@ -212,6 +272,12 @@ impl PartialCell {
     /// Returned in the same length units as `rows`, `p`, and `q`. On a
     /// half-box tie along a periodic axis, keeps the engine wrap
     /// `s - floor(s + 1/2)`.
+    ///
+    /// All three components are NaN when the rounding of the cell and of
+    /// the positions leaves the nearest image undecided, as in
+    /// [`Cell::displacement_euclidean`]. That takes a slant (the longest
+    /// periodic vector over the smallest width) above 1024, or one whose
+    /// product with the number of images crossed is above 1024.
     #[inline]
     pub fn displacement_euclidean(&self, p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
         match &self.kind {
@@ -220,25 +286,48 @@ impl PartialCell {
             Kind::Wire { a, dual } => {
                 let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
                 let s = dot(d, *dual);
-                axpy(d, -floor_fast(s + 0.5), *a)
+                if !is_near(s * s) {
+                    return slant::nearest(&[*a, [0.0; 3], [0.0; 3]], 1, p, q).x;
+                }
+                // SAFETY: `s` is near.
+                axpy(d, -unsafe { near_image(s) }, *a)
             }
             Kind::Slab {
                 basis,
                 dual,
                 reduced,
                 reduced_dual,
+                slant2,
             } => {
                 let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
-                let sa = dot(d, dual[0]);
-                let sb = dot(d, dual[1]);
-                let start = axpy(
-                    axpy(d, -floor_fast(sa + 0.5), basis[0]),
-                    -floor_fast(sb + 0.5),
-                    basis[1],
-                );
+                let (sa, sb) = (dot(d, dual[0]), dot(d, dual[1]));
+                if !is_near((sa * sa + sb * sb) * slant2) {
+                    return slant::nearest(&plane(*basis), 2, p, q).x;
+                }
+                // SAFETY: both are near, as the slant is at least one.
+                let (na, nb) = unsafe { (near_image(sa), near_image(sb)) };
+                let start = axpy(axpy(d, -na, basis[0]), -nb, basis[1]);
                 slab_closest(start, reduced, reduced_dual)
             }
+            Kind::SlantedSlab { basis } => slant::nearest(&plane(*basis), 2, p, q).x,
         }
+    }
+
+    /// [`Self::displacement_euclidean`], with an error in place of NaN.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::UndecidedImage`] when the rounding of the cell
+    /// and of the positions leaves more than one candidate, or when `p`
+    /// and `q` are finite and their difference is not. A NaN or infinite
+    /// input is not an error and gives NaN.
+    #[inline]
+    pub fn try_displacement_euclidean(&self, p: [f64; 3], q: [f64; 3]) -> Result<[f64; 3], Error> {
+        let x = self.displacement_euclidean(p, q);
+        if slant::refused(p, q, x[0] + x[1] + x[2]) {
+            return Err(Error::UndecidedImage);
+        }
+        Ok(x)
     }
 
     /// Squared length of [`Self::displacement_euclidean`], in the cell's
@@ -247,6 +336,30 @@ impl PartialCell {
     pub fn dist2_euclidean(&self, p: [f64; 3], q: [f64; 3]) -> f64 {
         kernel::n2(self.displacement_euclidean(p, q))
     }
+}
+
+/// Two periodic vectors in the form [`slant`] takes.
+fn plane(basis: [[f64; 3]; 2]) -> [[f64; 3]; 3] {
+    [basis[0], basis[1], [0.0; 3]]
+}
+
+/// Whether fractional coordinates keep their digits on the ordinary path:
+/// `s2` is their squared length times the squared slant. False for a NaN.
+#[inline(always)]
+fn is_near(s2: f64) -> bool {
+    const LIMIT: f64 = 0.5 * slant::FAR;
+    s2 < LIMIT * LIMIT
+}
+
+/// The engine's image of a fractional difference, `floor(s + 1/2)`.
+///
+/// # Safety
+///
+/// `|s|` is below `2^51`, as every one that [`is_near`] is.
+#[inline(always)]
+unsafe fn near_image(s: f64) -> f64 {
+    // SAFETY: the sum is below 2^52.
+    unsafe { kernel::floor_in_range(s + 0.5) }
 }
 
 /// Closest image of `start` over the plane lattice of `reduced`: round
@@ -274,7 +387,7 @@ fn slab_closest(start: [f64; 3], reduced: &[[f64; 3]; 2], dual: &[[f64; 3]; 2]) 
             }
         }
     }
-    if b2 + 1e-12 * (1.0 + s2) < s2 {
+    if shorter(b2, s2) {
         best
     } else {
         start

@@ -154,6 +154,31 @@ fn fail_msg(msg: &str) -> c_int {
     1
 }
 
+/// [`fail`] with the error, or `0`.
+fn status(result: Result<(), Error>) -> c_int {
+    match result {
+        Ok(()) => 0,
+        Err(err) => fail(err),
+    }
+}
+
+/// Store a nearest image at `dr`: the three components, or NaN and the
+/// error when it is undecided.
+///
+/// # Safety
+///
+/// `dr` is three writable doubles.
+unsafe fn store_nearest(dr: *mut f64, image: Result<[f64; 3], Error>) -> c_int {
+    let v = image.unwrap_or([f64::NAN; 3]);
+    // SAFETY: the caller's contract.
+    unsafe {
+        *dr = v[0];
+        *dr.add(1) = v[1];
+        *dr.add(2) = v[2];
+    }
+    status(image.map(|_| ()))
+}
+
 /// Run `f` on the engine cell for `simbox`, built once per distinct
 /// twelve doubles on this thread, and clear the error slot on success.
 #[inline(always)]
@@ -814,8 +839,11 @@ pub unsafe extern "C" fn minimage_displacement(
 /// Selling superbasis cached on the calling thread. A tie keeps the
 /// engine vector.
 ///
-/// Returns `0` on success, or `1` on failure (null pointer or invalid
-/// `simbox`; inspect `minimage_last_error()` on this thread).
+/// Returns `0` on success, or `1` on failure: a null pointer, an invalid
+/// `simbox`, or a nearest image that the rounding of the cell and the
+/// positions leaves undecided, in which case `dr` is NaN. That takes a
+/// strongly slanted cell or a difference of hundreds of cells.
+/// Inspect `minimage_last_error()` on this thread.
 ///
 /// # Safety
 ///
@@ -838,15 +866,9 @@ pub unsafe extern "C" fn minimage_displacement_euclidean(
     if dr.is_null() {
         return fail_msg("null dr");
     }
-    match with_cell(simbox, |cell| cell.displacement_euclidean(p, q)) {
-        Ok(v) => {
-            unsafe {
-                *dr = v[0];
-                *dr.add(1) = v[1];
-                *dr.add(2) = v[2];
-            }
-            0
-        }
+    match with_cell(simbox, |cell| cell.try_displacement_euclidean(p, q)) {
+        // SAFETY: `dr` is three writable doubles.
+        Ok(image) => unsafe { store_nearest(dr, image) },
         Err(e) => e,
     }
 }
@@ -1016,6 +1038,11 @@ pub unsafe extern "C" fn minimage_dist2_pairs(
 /// candidates: [`minimage_displacement_euclidean`] per pair, bit for bit, with
 /// one superbasis lookup per call and eight pairs per slicer pass.
 ///
+/// Returns `1` when the rounding of the cell and the positions leaves the
+/// nearest image of some pair undecided, which takes a strongly slanted
+/// cell or a difference of hundreds of cells. Every other row is
+/// written, and the rows of those pairs are NaN.
+///
 /// # Safety
 ///
 /// `qs` is `n * 3` doubles. `out` is `n` doubles.
@@ -1046,12 +1073,13 @@ pub unsafe extern "C" fn minimage_dist2_euclidean_many(
     match with_cell(simbox, |cell| {
         crate::batch::euclidean_many(cell, p, qs, out)
     }) {
-        Ok(()) => 0,
+        Ok(result) => status(result),
         Err(e) => e,
     }
 }
 
-/// [`minimage_dist2_euclidean_many`] for paired rows.
+/// [`minimage_dist2_euclidean_many`] for paired rows, with the same
+/// return.
 ///
 /// # Safety
 ///
@@ -1083,7 +1111,7 @@ pub unsafe extern "C" fn minimage_dist2_euclidean_pairs(
     match with_cell(simbox, |cell| {
         crate::batch::euclidean_pairs(cell, ps, qs, out)
     }) {
-        Ok(()) => 0,
+        Ok(result) => status(result),
         Err(e) => e,
     }
 }
@@ -1093,6 +1121,11 @@ pub unsafe extern "C" fn minimage_dist2_euclidean_pairs(
 /// of each pair's image from the previous call, zeros to start, updated
 /// in place. A pair whose stored image still lies in the Voronoi cell
 /// skips the search; its distance equals the full search to rounding.
+///
+/// Returns as `minimage_dist2_euclidean_many` does, and `1` as well when a
+/// shift does not fit `int32_t`, which a far difference in a slanted cell
+/// can give. A
+/// pair without a shift to store keeps its row of `images`.
 ///
 /// # Safety
 ///
@@ -1135,7 +1168,7 @@ pub unsafe extern "C" fn minimage_dist2_euclidean_pairs_warm(
     match with_cell(simbox, |cell| {
         crate::batch::euclidean_pairs_warm(cell, ps, qs, images, out)
     }) {
-        Ok(()) => 0,
+        Ok(result) => status(result),
         Err(e) => e,
     }
 }
@@ -1752,7 +1785,11 @@ pub unsafe extern "C" fn minimage_pbc_cell_from_ase(
 /// Nearest-image displacement from `p` to `q` over the periodic axes of
 /// `simbox` into `dr`, in cell length units. Open axes take no image.
 ///
-/// Returns `0` on success, or `1` on failure.
+/// Returns `0` on success, or `1` on failure: a null pointer, an invalid
+/// `simbox`, or a nearest image that the rounding of the cell and the
+/// positions leaves undecided, in which case `dr` is NaN. That takes a
+/// strongly slanted cell or a difference of hundreds of cells.
+/// Inspect `minimage_last_error()` on this thread.
 ///
 /// # Safety
 ///
@@ -1775,16 +1812,9 @@ pub unsafe extern "C" fn minimage_displacement_euclidean_pbc(
     if dr.is_null() {
         return fail_msg("null dr");
     }
-    match with_partial(simbox, |cell| cell.displacement_euclidean(p, q)) {
-        Ok(v) => {
-            // SAFETY: `dr` is three writable doubles.
-            unsafe {
-                *dr = v[0];
-                *dr.add(1) = v[1];
-                *dr.add(2) = v[2];
-            }
-            0
-        }
+    match with_partial(simbox, |cell| cell.try_displacement_euclidean(p, q)) {
+        // SAFETY: `dr` is three writable doubles.
+        Ok(image) => unsafe { store_nearest(dr, image) },
         Err(e) => e,
     }
 }
@@ -1792,7 +1822,11 @@ pub unsafe extern "C" fn minimage_displacement_euclidean_pbc(
 /// Squared length of `minimage_displacement_euclidean_pbc` into `out`,
 /// in squared cell length units.
 ///
-/// Returns `0` on success, or `1` on failure.
+/// Returns `0` on success, or `1` on failure: a null pointer, an invalid
+/// `simbox`, or a nearest image that the rounding of the cell and the
+/// positions leaves undecided, in which case `out` is NaN. That takes a
+/// strongly slanted cell or a difference of hundreds of cells.
+/// Inspect `minimage_last_error()` on this thread.
 ///
 /// # Safety
 ///
@@ -1816,13 +1850,13 @@ pub unsafe extern "C" fn minimage_dist2_euclidean_pbc(
     if out.is_null() {
         return fail_msg("null out");
     }
-    match with_partial(simbox, |cell| cell.dist2_euclidean(p, q)) {
-        Ok(d2) => {
+    match with_partial(simbox, |cell| cell.try_displacement_euclidean(p, q)) {
+        Ok(image) => {
             // SAFETY: `out` is one writable double.
             unsafe {
-                *out = d2;
+                *out = image.map_or(f64::NAN, crate::kernel::n2);
             }
-            0
+            status(image.map(|_| ()))
         }
         Err(e) => e,
     }

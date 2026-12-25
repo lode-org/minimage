@@ -73,17 +73,15 @@ impl PartialEq for Obtuse {
 
 /// Delaunay-reduce columns `a, b, c` to an obtuse superbasis.
 pub(crate) fn obtuse_superbasis(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Obtuse {
-    // Shell fallback stays on the caller's basis. A Selling iterate
-    // that stopped early is not that basis.
+    // The fallback stays on the caller's basis. A Selling iterate that
+    // stopped early is not that basis.
     let original = [
         a,
         b,
         c,
         kernel::scale(-1.0, kernel::add(kernel::add(a, b), c)),
     ];
-    let scale = (kernel::n2(a) + kernel::n2(b) + kernel::n2(c)).max(1.0);
-    let tol = 1e-10 * scale;
-    if already_obtuse(&original, tol) {
+    if first_acute(&original).is_none() {
         return finish(original);
     }
     let reduced = lagrange_reduce([a, b, c]);
@@ -100,7 +98,7 @@ pub(crate) fn obtuse_superbasis(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Obtuse
     // 1000 matches the spglib / Andrews–Bernstein–Sauter cap if that
     // precondition did not shorten the basis.
     for budget in [64usize, 1000] {
-        let done = selling_steps(&mut v, tol, budget);
+        let done = selling_steps(&mut v, budget);
         if done {
             return finish(v);
         }
@@ -121,15 +119,24 @@ fn unfinished(v: [[f64; 3]; 4]) -> Obtuse {
     }
 }
 
-fn already_obtuse(v: &[[f64; 3]; 4], tol: f64) -> bool {
+/// The first pair of a superbasis whose product is positive by more than
+/// rounding.
+///
+/// The tolerance is relative to the two vectors themselves. One relative
+/// to the caller's edges accepts any product once those edges are long:
+/// the superbasis is then not obtuse, and the slicer has no step along
+/// the relevant vector it lacks.
+fn first_acute(v: &[[f64; 3]; 4]) -> Option<(usize, usize)> {
+    const ROUNDING: f64 = 1e-12;
     for i in 0..3 {
         for j in (i + 1)..4 {
-            if kernel::dot(v[i], v[j]) > tol {
-                return false;
+            let d = kernel::dot(v[i], v[j]);
+            if d > 0.0 && d * d > ROUNDING * ROUNDING * kernel::n2(v[i]) * kernel::n2(v[j]) {
+                return Some((i, j));
             }
         }
     }
-    true
+    None
 }
 
 /// The seven `v_S` classes and their step thresholds. The margin is far
@@ -197,20 +204,11 @@ fn lagrange_reduce(mut v: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     v
 }
 
-/// One Delone step per positive pair. `true` when every pairwise dot
-/// is at most `tol`.
-fn selling_steps(v: &mut [[f64; 3]; 4], tol: f64, budget: usize) -> bool {
+/// One Delone step per positive pair. `true` when no pairwise dot is
+/// positive.
+fn selling_steps(v: &mut [[f64; 3]; 4], budget: usize) -> bool {
     for _ in 0..budget {
-        let mut step_at = None;
-        'pairs: for i in 0..3 {
-            for j in (i + 1)..4 {
-                if kernel::dot(v[i], v[j]) > tol {
-                    step_at = Some((i, j));
-                    break 'pairs;
-                }
-            }
-        }
-        let Some((i, j)) = step_at else {
+        let Some((i, j)) = first_acute(v) else {
             return true;
         };
         let step = v[i];
@@ -266,7 +264,7 @@ pub(crate) fn closest_displacement(s: &Obtuse, y: [f64; 3]) -> [f64; 3] {
     if s.ok {
         slice(s, y)
     } else {
-        shell(s.v[0], s.v[1], s.v[2], y)
+        crate::slant::nearest(&[s.v[0], s.v[1], s.v[2]], 3, [0.0; 3], y).x
     }
 }
 
@@ -296,7 +294,7 @@ pub(crate) struct Slicer<'a> {
 /// two of the Voronoi cell, and the engine wrap replaces Babai's point.
 fn engine_is_short(h: [[f64; 3]; 3]) -> bool {
     let [a, b, c] = h;
-    let scale = (a[0].abs() + b[1].abs() + c[2].abs()).max(1.0);
+    let scale = a[0].abs() + b[1].abs() + c[2].abs();
     let tol = 1e-10 * scale;
     a[1].abs() <= tol
         && a[2].abs() <= tol
@@ -418,6 +416,9 @@ fn slice(s: &Obtuse, y: [f64; 3]) -> [f64; 3] {
 /// Nearest-integer rounding in three of the superbasis vectors.
 #[inline(always)]
 fn babai(s: &Obtuse, y: [f64; 3]) -> [f64; 3] {
+    // Read each element on its own: the caller may just have stored them
+    // that way, and a load of two would wait for the store buffer.
+    let y = crate::cell::opaque3(y);
     let c = kernel::mul(s.inv, y);
     let b0 = s.v[s.idx[0] as usize];
     let b1 = s.v[s.idx[1] as usize];
@@ -495,8 +496,8 @@ fn larger(i: usize, gi: f64, j: usize, gj: f64) -> (usize, f64) {
     (i ^ ((i ^ j) & take), if gj > gi { gj } else { gi })
 }
 
-/// Widening `{-r..r}^3` on the original basis. Used only when Selling
-/// does not finish; a reduced superbasis never calls it.
+/// Widening `{-r..r}^3` on the original basis, the tests' reference.
+#[cfg(test)]
 fn shell(a: [f64; 3], b: [f64; 3], c: [f64; 3], y: [f64; 3]) -> [f64; 3] {
     let mut best = y;
     let mut best2 = kernel::n2(y);

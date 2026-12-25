@@ -3,12 +3,20 @@
 # following comment. Those two are this tree's scalar result.
 # main's AVX used round-to-nearest and q-(p-shift), so its hashes differ.
 # main's AVX hashes for the two far keys that do not follow the scalar order.
+# The Euclidean keys of the golden and far batches are this tree's scalar
+# result too: rows about a thousand widths apart take the certified search,
+# and main's digits for them were noise. Their main hashes end in `_main`.
+# The `near` keys, whose rows are a few boxes apart, are from main d702451.
 far dist2_ortho_diffs_main = "a7eb83b2211dfb8646b46ac1a2ef8c7cf90368a4605e92f62a6ee1f5fc69addd"
 far dist2_shifted_many_main = "15be8c8e09687e8ca72278f295970aaaa6d9dd97d3e66235f810b89674c3f8e1"
-far dist2_euclidean_many_general = "eb7dd7fc912a3b52b100aae57bb92e741530fd4bb34c53901311f7e583c13ddd"
-far dist2_euclidean_many_tri = "4930ee75dd2cfb6a11ee83c79b148d349a4858f5d17c6f794d1f2bdc0e4eaed4"
-far dist2_euclidean_pairs_general = "d2b064a3da069fcb616b9c9dd224c96d0fdbe63d1ae1b1dcf233f3afef0cdc0a"
-far dist2_euclidean_pairs_tri = "f7b4422ae2bfb32173525148e6bdca5c2b294b8127472fb0c2d2642fa91cd69e"
+far dist2_euclidean_many_general = "9848836c40ef598f7cfd9077d451c41b9bc48e68f2f92d8fc01ccacf0bf89126"
+far dist2_euclidean_many_general_main = "eb7dd7fc912a3b52b100aae57bb92e741530fd4bb34c53901311f7e583c13ddd"
+far dist2_euclidean_many_tri = "2ca5ec850228a6b7a7dc936ff9f1e98f02689c622bd51e1998a8a5f10283a710"
+far dist2_euclidean_many_tri_main = "4930ee75dd2cfb6a11ee83c79b148d349a4858f5d17c6f794d1f2bdc0e4eaed4"
+far dist2_euclidean_pairs_general = "72d5df49115342ce7fa10ce6e5a74f145f66c96479ae9d27802122b8e4e09724"
+far dist2_euclidean_pairs_general_main = "d2b064a3da069fcb616b9c9dd224c96d0fdbe63d1ae1b1dcf233f3afef0cdc0a"
+far dist2_euclidean_pairs_tri = "7532cb7463d586edad93b3dbe866d3dbdde89e2b62247c423074bb5b5b1c8b5e"
+far dist2_euclidean_pairs_tri_main = "f7b4422ae2bfb32173525148e6bdca5c2b294b8127472fb0c2d2642fa91cd69e"
 far dist2_many_fixed32_general = "e78722a9d7358d14de7b9e3772bcfd6b7e7c3363ff68922d95249bf6d9b08298"
 far dist2_many_fixed32_ortho = "dc7c31fbe2c3f65a24c2765c1edba088e3e85bfcd56893aa2235ef6c0a2e0fbf"
 far dist2_many_fixed32_tri = "ef75c98347018e874c47dadc9213d67e0c68a877ce37d4ba8ffedaf21e699192"
@@ -38,10 +46,14 @@ far fixed_many_tri = "8f52c6349445df54553af444b22e8696ccbc156db3a1892a6926cc2543
 far wrap_many_general = "9400ddafff402603fd8f1dd47dd7699daa8eb5785a057b76b6b822cc48a041c0"
 far wrap_many_ortho = "7ba2fcbdb542d8bd60358ceb9f6d40ae0142c447450353742ee512d1b5c1cb01"
 far wrap_many_tri = "235b30a9076897502f4372f89897c743d6f6b3ba2eb3f100c3b3c8607e5c22bf"
-golden dist2_euclidean_many_general = "c2d39fed39b62db3e7fdb04e76da4a17f934c77e4ec204f8009a58ec32bf68a7"
-golden dist2_euclidean_many_tri = "9238a787bf4592b901a52f0d847400c6e4447b66fb79df0b73873b12f9bf488a"
-golden dist2_euclidean_pairs_general = "cef13e571582b49727ee80bf6ad53cca034abe7d4695ce475da062a4f35b37df"
-golden dist2_euclidean_pairs_tri = "cf4ef39ca9e70ac19e727b859c4ccf709f07c65b6bcbfce71eca6d454ec654bc"
+golden dist2_euclidean_many_general = "419221fd7a5ce8332fbe28b749320f92b708b5b29f8f05deb03e43f9c9180a99"
+golden dist2_euclidean_many_general_main = "c2d39fed39b62db3e7fdb04e76da4a17f934c77e4ec204f8009a58ec32bf68a7"
+golden dist2_euclidean_many_tri = "b0f81d4205af2e848b5fa176c1e2161192442d54ba90ad3fd4469dc5e668380b"
+golden dist2_euclidean_many_tri_main = "9238a787bf4592b901a52f0d847400c6e4447b66fb79df0b73873b12f9bf488a"
+golden dist2_euclidean_pairs_general = "07d2c9346bc0df032fe76d8fac6b4f7507db5a0a0745794459920de2fc87d75b"
+golden dist2_euclidean_pairs_general_main = "cef13e571582b49727ee80bf6ad53cca034abe7d4695ce475da062a4f35b37df"
+golden dist2_euclidean_pairs_tri = "ca8b015bed45d1d7b02d150414b3b8e3efaf8bb4bfd7fadff4944ae8131a113e"
+golden dist2_euclidean_pairs_tri_main = "cf4ef39ca9e70ac19e727b859c4ccf709f07c65b6bcbfce71eca6d454ec654bc"
 golden dist2_many_fixed32_general = "bac6334858e6b456aea3248f3737c825da2e0cb6ae43fb459bec1c7809fa7b1d"
 golden dist2_many_fixed32_ortho = "8fcc1408f687fdeefe19860d4c83d3cccea39068bbd93925b6116cef25a7baeb"
 golden dist2_many_fixed32_tri = "e1fd125cba4e5f1886bb8b9c581ce4461097a4db22d0bb3abed1c2ca0656c993"
@@ -71,3 +83,7 @@ golden fixed_many_tri = "a944afbed5403e6be3aec343516dc824ee9c29b9ba0f7b3b7cd0457
 golden wrap_many_general = "18f29665ffc656a075e9d6baa0bebf9097b92b96adf67e8bb16a7f72beab196d"
 golden wrap_many_ortho = "395f544c8173ea9aa147a184f0f5b96f65d74fa79bc671249ee199b7b6e45b43"
 golden wrap_many_tri = "a33055889dd4c3ed881d1187c4678d675624467adee5bc4ee206715f587b7065"
+near dist2_euclidean_many_general = "e831a8f82e79dc9d6042b8c87f7b2409940027dc158604d245e6e78263fb4bda"
+near dist2_euclidean_many_tri = "08213636a41eb147c31083273785e9f86e6c0f3ab1abc857165b3ffff6d3f2b5"
+near dist2_euclidean_pairs_general = "a51c2a7c1234951d183930aec4e327aa361922d1b73d06bc743b792698140d8a"
+near dist2_euclidean_pairs_tri = "3edf3572254113c36dde02b950ce1bdeedfc643fdea87cc6c1840c993d91d29a"

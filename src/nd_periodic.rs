@@ -10,6 +10,7 @@
 //! `[-period / 2, period / 2)`, so an exact `+period / 2` tie maps to
 //! `-period / 2`, while `-period / 2` stays unchanged.
 
+use crate::eft::two_sum;
 use crate::kernel::{floor_fast, INTEGRAL};
 use crate::Error;
 
@@ -543,19 +544,6 @@ fn sum_squared_gaps(gaps: impl Iterator<Item = f64>) -> f64 {
     } else {
         sum
     }
-}
-
-/// `(fl(a + b), a + b - fl(a + b))` by Knuth's branch-free two-sum.
-///
-/// Exact unless an intermediate overflows, which can happen for operands
-/// near `f64::MAX` even when the sum is finite. Any overflow leaves the
-/// error term infinite or `NaN`.
-#[inline]
-fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let sum = a + b;
-    let b_part = sum - a;
-    let a_part = sum - b_part;
-    (sum, (a - a_part) + (b - b_part))
 }
 
 /// [`two_sum`] by Fast2Sum on operands ordered by magnitude, where no

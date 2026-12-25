@@ -1,0 +1,1 @@
+The Euclidean batches, the C ABI, C++, and Python report an undecided nearest image as an error, after a batch has written every other row. A Rust `match` on `Error` without a wildcard needs an arm for `UndecidedImage`.
