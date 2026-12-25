@@ -2,7 +2,7 @@
 name = "minimage"
 version.workspace = true
 edition = "2021"
-rust-version = "1.70"
+rust-version = "1.91.1"
 description = "Minimum-image convention for periodic parallelepiped cells"
 license = "MIT"
 repository = "https://github.com/lode-org/minimage"
@@ -31,7 +31,9 @@ name = "minimage"
 crate-type = ["rlib", "staticlib", "cdylib"]
 
 [features]
-default = ["capi"]
+default = ["capi", "rgsafemath"]
+# Batch wrap and distance kernels call rgsafemath-core.
+rgsafemath = ["dep:rgsafemath-core"]
 capi = []
 capi-compat-names = ["capi"]
 
@@ -42,6 +44,9 @@ required-features = ["capi-compat-names"]
 [profile.release]
 lto = true
 codegen-units = 1
+
+[dependencies]
+rgsafemath-core = { path = "../rgsafemath/crates/rgsafemath-core", version = "0.13.0", optional = true }
 
 [dev-dependencies]
 mimalloc = "0.1.52"

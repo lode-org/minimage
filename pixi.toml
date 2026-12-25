@@ -6,7 +6,7 @@ platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 # cargo, clippy and rustfmt come from the rust package; the compilers are
 # the linker and C toolchain the build scripts call.
 [dependencies]
-rust = ">=1.70"
+rust = ">=1.91.1"
 c-compiler = "*"
 cxx-compiler = "*"
 
