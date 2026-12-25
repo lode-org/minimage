@@ -297,6 +297,12 @@ to doubles need neither the search nor the refusals.
 </p>
 
 <p>
+An orthorhombic cell never refuses: positions about <code>2^52</code> boxes apart
+have no digits left to give an image, and the vector it returns there
+means nothing.
+</p>
+
+<p>
 Nguyen and Stehle (<strong>ACM Trans. Algorithms</strong> 5, 46, 2009,
 <a href="https://doi.org/10.1145/1597036.1597050">doi:10.1145/1597036.1597050</a>)
 Minkowski-reduce a basis (<code>minkowski_reduce</code> and <code>is_minkowski_reduced</code>,

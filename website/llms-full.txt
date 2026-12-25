@@ -494,6 +494,10 @@ Such a query takes about 0.35 microseconds, and the first one on a cell
 2 to 3 microseconds. Vectors that are reduced before they are rounded
 to doubles need neither the search nor the refusals.
 
+An orthorhombic cell never refuses: positions about =2^52= boxes apart
+have no digits left to give an image, and the vector it returns there
+means nothing.
+
 Nguyen and Stehle (*ACM Trans. Algorithms* 5, 46, 2009,
 [[https://doi.org/10.1145/1597036.1597050][doi:10.1145/1597036.1597050]])
 Minkowski-reduce a basis (=minkowski_reduce= and =is_minkowski_reduced=,
