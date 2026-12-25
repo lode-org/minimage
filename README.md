@@ -1,5 +1,7 @@
 # minimage
 
+The Rust crate depends on a sibling checkout of rgsafemath beside this repository. CI fetches rgsafemath beside minimage.
+
 <p align="center">
   <img src="assets/branding/minimage-logo-light.svg" width="360" alt="minimage">
 </p>
