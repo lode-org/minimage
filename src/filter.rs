@@ -226,7 +226,7 @@ fn filter_runs(
 /// # }
 /// ```
 pub fn ring_centroid(cell: &Cell, beads: usize, xyz: &[[f64; 3]]) -> Result<Vec<[f64; 3]>, Error> {
-    if beads == 0 || xyz.is_empty() || xyz.len() % beads != 0 {
+    if beads == 0 || xyz.is_empty() || !xyz.len().is_multiple_of(beads) {
         return Err(Error::Empty);
     }
     let atoms = xyz.len() / beads;

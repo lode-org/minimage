@@ -345,8 +345,110 @@ pub(crate) fn dist2_euclidean_many(
     undecided
 }
 
+#[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+pub(crate) mod wide {
+    //! The orthorhombic and general batches on the eight-lane kernels of
+    //! rgsafemath-core. They store the bits of the kernels in the parent
+    //! module, and only the AVX-512 path takes them, so a forced path stays
+    //! on its own code.
+
+    use super::Frame;
+    use crate::simd::{select, Path};
+    use rgsafemath_core::batchgeom;
+
+    /// The matrices of a [`Frame`] where they lie. Reading a copy just after
+    /// it is written costs a short batch more than its arithmetic.
+    #[derive(Clone, Copy)]
+    pub(crate) enum View<'a> {
+        Ortho(&'a [f64; 3]),
+        General(&'a [[f64; 3]; 3], &'a [[f64; 3]; 3]),
+    }
+
+    impl<'a> View<'a> {
+        /// `None` where the batch belongs to the parent module.
+        #[inline(always)]
+        pub(super) fn of_frame(frame: &'a Frame) -> Option<Self> {
+            match frame {
+                _ if select() != Path::Avx512 => None,
+                Frame::Ortho(l) => Some(View::Ortho(l)),
+                Frame::Tri(_) => None,
+                Frame::General(h, hinv) => Some(View::General(h, hinv)),
+            }
+        }
+
+        #[inline(always)]
+        pub(super) fn dist2_pairs(self, ps: &[[f64; 3]], qs: &[[f64; 3]], out: &mut [f64]) {
+            match self {
+                View::Ortho(l) => batchgeom::dist2_ortho_pairs(*l, ps, qs, out),
+                View::General(h, hinv) => batchgeom::dist2_wrap_pairs(h, hinv, ps, qs, out),
+            }
+        }
+
+        #[inline(always)]
+        pub(super) fn dist2_many(self, p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) {
+            match self {
+                View::Ortho(l) => batchgeom::dist2_ortho_many(*l, p, qs, out),
+                View::General(h, hinv) => batchgeom::dist2_wrap_many(h, hinv, p, qs, out),
+            }
+        }
+
+        #[inline(always)]
+        pub(super) fn wrap_many(self, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
+            match self {
+                View::Ortho(l) => batchgeom::wrap_ortho_many(*l, diffs, out),
+                View::General(h, hinv) => batchgeom::wrap_many(h, hinv, diffs, out),
+            }
+        }
+    }
+}
+
+/// [`dist2_pairs`] in `cell`.
+#[inline(always)]
+pub(crate) fn dist2_pairs_in(
+    cell: &crate::Cell,
+    ps: &[[f64; 3]],
+    qs: &[[f64; 3]],
+    out: &mut [f64],
+) {
+    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    if let Some(view) = cell.wide_view() {
+        return view.dist2_pairs(ps, qs, out);
+    }
+    dist2_pairs(cell.frame(), ps, qs, out);
+}
+
+/// [`dist2_many`] in `cell`.
+#[inline(always)]
+pub(crate) fn dist2_many_in(cell: &crate::Cell, p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) {
+    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    if let Some(view) = cell.wide_view() {
+        return view.dist2_many(p, qs, out);
+    }
+    dist2_many(cell.frame(), p, qs, out);
+}
+
+/// [`wrap_many`] in `cell`.
+#[inline(always)]
+pub(crate) fn wrap_many_in(cell: &crate::Cell, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
+    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    if let Some(view) = cell.wide_view() {
+        return view.wrap_many(diffs, out);
+    }
+    wrap_many(cell.frame(), diffs, out);
+}
+
+/// [`wrap_many`] in a frame that belongs to no [`crate::Cell`].
+#[inline(always)]
+pub(crate) fn wrap_many_by(frame: &Frame, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
+    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    if let Some(view) = wide::View::of_frame(frame) {
+        return view.wrap_many(diffs, out);
+    }
+    wrap_many(*frame, diffs, out);
+}
+
 /// `out[k] = |wrap(qs[k] - ps[k])|^2`.
-pub(crate) fn dist2_pairs(frame: Frame, ps: &[[f64; 3]], qs: &[[f64; 3]], out: &mut [f64]) {
+fn dist2_pairs(frame: Frame, ps: &[[f64; 3]], qs: &[[f64; 3]], out: &mut [f64]) {
     let path = crate::simd::select();
     #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if path == crate::simd::Path::Avx512 {
@@ -386,7 +488,7 @@ pub(crate) fn dist2_pairs(frame: Frame, ps: &[[f64; 3]], qs: &[[f64; 3]], out: &
 }
 
 /// `out[k] = |wrap(qs[k] - p)|^2`.
-pub(crate) fn dist2_many(frame: Frame, p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) {
+fn dist2_many(frame: Frame, p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) {
     let path = crate::simd::select();
     #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if path == crate::simd::Path::Avx512 {
@@ -426,7 +528,7 @@ pub(crate) fn dist2_many(frame: Frame, p: [f64; 3], qs: &[[f64; 3]], out: &mut [
 }
 
 /// `out[k] = wrap(diffs[k])`.
-pub(crate) fn wrap_many(frame: Frame, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
+fn wrap_many(frame: Frame, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
     // The orthorhombic wrap stores as much as it loads; three 64-byte
     // stores per eight rows split cache lines often enough that the
     // 32-byte AVX kernel is faster there. That choice is the `Avx`
@@ -955,7 +1057,7 @@ mod avx512 {
                 _mm512_mask_storeu_pd(oc.as_mut_ptr().add(i), live & !outside, norm(x));
                 flags[i / 8] = outside;
             });
-            for (g, f) in flags.iter_mut().take((pc.len() + 7) / 8).enumerate() {
+            for (g, f) in flags.iter_mut().take(pc.len().div_ceil(8)).enumerate() {
                 while *f != 0 {
                     let j = 8 * g + f.trailing_zeros() as usize;
                     oc[j] = warm_miss(w, pc[j], qc[j], &mut ic[j], refused);

@@ -43,6 +43,8 @@ Version 0.3.0. Docs: https://lode-org.github.io/minimage/. Source: https://githu
 ----- README.md -----
 # minimage
 
+The Rust crate depends on a sibling checkout of rgsafemath beside this repository. CI fetches rgsafemath beside minimage.
+
 <p align="center">
   <img src="assets/branding/minimage-logo-light.svg" width="360" alt="minimage">
 </p>
@@ -1590,7 +1592,11 @@ The float batches (=dist2_many=, =dist2_pairs=, =wrap_many=,
 =dist2_ortho_diffs=) use the AVX kernel for both the =avx= and =avx2=
 paths. The orthorhombic =wrap_many= stays on that four-wide kernel
 even when AVX-512 is selected, because a 64-byte store splits a cache
-line on most alignments. Orthorhombic =dist2_pairs= and =dist2_many=
+line on most alignments. The =rgsafemath= feature changes both on the
+=avx512= path: =dist2_many=, =dist2_pairs= and =wrap_many= in an
+orthorhombic or a general cell run the eight-wide kernels of
+rgsafemath-core, which store the same bits. Any other path, a forced
+one included, keeps the kernels here. Orthorhombic =dist2_pairs= and =dist2_many=
 use the full width of the selected path. A lane with =|d| / L= below
 one million stays in the vector form when it is more than one box
 away. A larger quotient, or a NaN, runs the scalar code for that

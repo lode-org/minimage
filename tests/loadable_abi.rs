@@ -564,7 +564,7 @@ fn prefix<T>(
     size: u32,
     fill: unsafe extern "C" fn(*mut T) -> i32,
 ) -> (i32, Vec<u32>) {
-    let mut buffer = vec![u64::MAX; (words + 1) / 2];
+    let mut buffer = vec![u64::MAX; words.div_ceil(2)];
     let raw = buffer.as_mut_ptr().cast::<u32>();
     unsafe { raw.write(size) };
     let status = unsafe { fill(raw.cast()) };
