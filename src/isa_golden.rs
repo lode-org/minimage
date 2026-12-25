@@ -47,6 +47,20 @@ fn push_u64_rows(buf: &mut Vec<u8>, rows: &[[u64; 3]]) {
     }
 }
 
+/// Zero in the lanes of `fixed` whose fraction is NaN. The fixed-point bits
+/// of a NaN are its payload, which Rust leaves open too.
+fn settle<T: Default>(cell: &Cell, rs: &[[f64; 3]], fixed: &mut [[T; 3]]) {
+    for (r, row) in rs.iter().zip(fixed) {
+        let lost = r.map(|x| !x.is_finite());
+        for (lane, lost_axis) in row.iter_mut().zip(lost) {
+            // Every fraction of a sheared cell reads the whole row.
+            if lost_axis || (!cell.is_ortho() && lost.contains(&true)) {
+                *lane = T::default();
+            }
+        }
+    }
+}
+
 fn scalars() -> Vec<f64> {
     let one_ulp = f64::from_bits(1.0_f64.to_bits() - 1);
     vec![
@@ -160,12 +174,14 @@ fn digest() -> BTreeMap<String, String> {
 
         let mut fixed = vec![[0u64; 3]; n];
         crate::fixed_many(&cell, &ps, &mut fixed).unwrap();
+        settle(&cell, &ps, &mut fixed);
         buf.clear();
         push_u64_rows(&mut buf, &fixed);
         out.insert(format!("fixed_many_{name}"), sha(&buf));
 
         let mut fixed_q = vec![[0u64; 3]; n];
         crate::fixed_many(&cell, &qs, &mut fixed_q).unwrap();
+        settle(&cell, &qs, &mut fixed_q);
         crate::dist2_many_fixed(&cell, fixed[0], &fixed_q, &mut dist).unwrap();
         buf.clear();
         push_f64(&mut buf, &dist);
@@ -179,7 +195,9 @@ fn digest() -> BTreeMap<String, String> {
         let mut f32p = vec![[0u32; 3]; n];
         let mut f32q = vec![[0u32; 3]; n];
         crate::fixed32_many(&cell, &ps, &mut f32p).unwrap();
+        settle(&cell, &ps, &mut f32p);
         crate::fixed32_many(&cell, &qs, &mut f32q).unwrap();
+        settle(&cell, &qs, &mut f32q);
         crate::dist2_many_fixed32(&cell, f32p[0], &f32q, &mut dist).unwrap();
         buf.clear();
         push_f64(&mut buf, &dist);
@@ -213,7 +231,7 @@ fn digest() -> BTreeMap<String, String> {
 fn render(map: &BTreeMap<String, String>) -> String {
     let mut body = String::from(
         "# SHA-256 of little-endian output bytes on the scalar path, with every\n\
-         # NaN written as f64::NAN.\n\
+         # NaN written as f64::NAN and its fixed-point bits as zero.\n\
          # The same digest is required on x86_64 and aarch64, except\n\
          # floor_fast: its sign of zero follows the architecture.\n\
          # Recipe: 24 awkward scalars (signed zero, subnormals, 1-ulp below 1,\n\
@@ -381,7 +399,9 @@ fn batch_hashes(
         let mut fixed = vec![[0u64; 3]; n];
         let mut fixed_q = vec![[0u64; 3]; n];
         crate::fixed_many(&cell, ps, &mut fixed).unwrap();
+        settle(&cell, ps, &mut fixed);
         crate::fixed_many(&cell, qs, &mut fixed_q).unwrap();
+        settle(&cell, qs, &mut fixed_q);
         buf.clear();
         push_u64_rows(&mut buf, &fixed);
         out.insert(format!("{tag} fixed_many_{name}"), sha(&buf));
@@ -396,7 +416,9 @@ fn batch_hashes(
         let mut f32p = vec![[0u32; 3]; n];
         let mut f32q = vec![[0u32; 3]; n];
         crate::fixed32_many(&cell, ps, &mut f32p).unwrap();
+        settle(&cell, ps, &mut f32p);
         crate::fixed32_many(&cell, qs, &mut f32q).unwrap();
+        settle(&cell, qs, &mut f32q);
         buf.clear();
         push_u32_rows(&mut buf, &f32p);
         out.insert(format!("{tag} fixed32_many_{name}"), sha(&buf));
