@@ -1049,16 +1049,19 @@ impl Cell {
     /// Unimodular tilt reduction: GROMACS `correct_box`.
     ///
     /// Subtracts integer lattice vectors so `|xy|`, `|xz|`, `|yz|` sit
-    /// inside half the corresponding edge. Same Cartesian lattice, new
-    /// basis. No-op when [`Self::tilts_reduced`] is already true.
-    /// A general orientation is rotated into the restricted frame first
-    /// (LAMMPS `define_general_triclinic`).
+    /// inside half the corresponding edge, however many that takes. Same
+    /// Cartesian lattice, new basis. Each new edge is evaluated from the
+    /// caller's edges and rounded once. No-op when
+    /// [`Self::tilts_reduced`] is already true. A general orientation is
+    /// rotated into the restricted frame (LAMMPS
+    /// `define_general_triclinic`).
     ///
     /// # Errors
     ///
     /// Returns [`Error::BadBox`] if rotating a general cell into the
-    /// restricted frame fails (`|a| < 1e-18` or `|b_perp| < 1e-18`) or
-    /// the reduced cell is singular.
+    /// restricted frame fails (`|a| < 1e-18` or `|b_perp| < 1e-18`), the
+    /// reduced cell is singular, or a tilt is `2^53` edges or more, which
+    /// no double counts exactly.
     ///
     /// ```
     /// use minimage::Cell;
@@ -1077,17 +1080,25 @@ impl Cell {
     /// # }
     /// ```
     pub fn reduce_tilts(&self) -> Result<Self, Error> {
-        let (cell, _rot) = self.restricted_frame()?;
-        if cell.tilts_reduced() {
-            return Ok(cell);
+        if self.tilts_reduced() {
+            return Ok(*self);
         }
-        let a = cell.h[0];
-        let mut b = cell.h[1];
-        let mut c = cell.h[2];
-        correct_box_elem(&mut c, b, 1);
-        correct_box_elem(&mut c, a, 0);
-        correct_box_elem(&mut b, a, 0);
-        Self::from_vectors(a, b, c, cell.origin)
+        let mut row = slant::Row::basis(&self.h);
+        // One pass is enough unless a quotient is so large that its own
+        // rounding is off by a shift.
+        for _ in 0..TILT_PASSES {
+            let shifted = slant::shift_tilts(&self.h, &mut row).ok_or(Error::BadBox)?;
+            let cell = if shifted {
+                Self::from_vectors(row[0].v, row[1].v, row[2].v, self.origin)?
+            } else {
+                *self
+            };
+            let (cell, _rot) = cell.restricted_frame()?;
+            if cell.tilts_reduced() {
+                return Ok(cell);
+            }
+        }
+        Err(Error::BadBox)
     }
 
     /// Rotate a general parallelepiped onto the restricted-triclinic
@@ -1830,31 +1841,10 @@ fn wrap01(mut s: f64) -> f64 {
     }
 }
 
-const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+/// Tilt passes before [`Cell::reduce_tilts`] gives up.
+const TILT_PASSES: usize = 8;
 
-/// GROMACS `correct_box_elem`: subtract integer copies of `edge` from
-/// `vec` until component `d` sits inside half of `edge[d]`.
-fn correct_box_elem(vec: &mut [f64; 3], edge: [f64; 3], d: usize) {
-    const MARGIN: f64 = 1.001;
-    const MAX_SHIFT: i32 = 20;
-    let half = 0.5 * edge[d];
-    if half.abs() < 1e-18 {
-        return;
-    }
-    let mut n = 0;
-    while vec[d] > MARGIN * half && n < MAX_SHIFT {
-        vec[0] -= edge[0];
-        vec[1] -= edge[1];
-        vec[2] -= edge[2];
-        n += 1;
-    }
-    while vec[d] < -MARGIN * half && n < MAX_SHIFT {
-        vec[0] += edge[0];
-        vec[1] += edge[1];
-        vec[2] += edge[2];
-        n += 1;
-    }
-}
+const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 #[inline]
 fn mul_rows(r: [[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {

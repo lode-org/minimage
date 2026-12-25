@@ -10,10 +10,13 @@
 //! diagonal is the witness). MD pair forces never see that regime.
 
 use crate::cell::Cell;
+use crate::kernel::{add, n2, scale};
+use crate::slant::{shorten, Row};
 use crate::Error;
 
+/// Two lengths within this fraction of the longer one are equal, in any
+/// length unit.
 const TOL: f64 = 1e-12;
-const MAX_IT: usize = 10_000;
 
 /// True when the three columns of `H` satisfy the 3D Minkowski
 /// inequalities (Jaber; Nguyen and Stehlé,
@@ -40,15 +43,13 @@ pub fn is_minkowski_reduced(cell: &Cell) -> bool {
     let a = cell.a();
     let b = cell.b();
     let c = cell.c();
-    let na = n2(a);
-    let nb = n2(b);
-    let nc = n2(c);
-    if !(na <= nb + TOL && nb <= nc + TOL) {
+    let norms = [n2(a).sqrt(), n2(b).sqrt(), n2(c).sqrt()];
+    let at_most = |x: f64, y: f64| x * (1.0 - TOL) <= y;
+    if !(at_most(norms[0], norms[1]) && at_most(norms[1], norms[2])) {
         return false;
     }
     // ASE / Jaber inequalities. rhs indexes |a|,|b|,|c|.
     let rhs_idx = [0, 1, 1, 2, 2, 1, 2, 2, 2, 2, 2, 2];
-    let norms = [na.sqrt(), nb.sqrt(), nc.sqrt()];
     for (i, row) in [
         [0.0, 1.0, 0.0],
         [0.0, 0.0, 1.0],
@@ -67,7 +68,7 @@ pub fn is_minkowski_reduced(cell: &Cell) -> bool {
     .enumerate()
     {
         let v = lin(*row, a, b, c);
-        if n2(v).sqrt() + TOL < norms[rhs_idx[i]] {
+        if !at_most(norms[rhs_idx[i]], n2(v).sqrt()) {
             return false;
         }
     }
@@ -79,8 +80,9 @@ pub fn is_minkowski_reduced(cell: &Cell) -> bool {
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadBox`] if a trial or final reduced basis is
-/// singular or non-finite.
+/// Returns [`Error::BadBox`] if the reduced basis is singular or
+/// non-finite, or needs `2^53` or more copies of an edge, which no double
+/// counts exactly.
 ///
 /// ```
 /// use minimage::{is_minkowski_reduced, minkowski_reduce, Cell};
@@ -101,111 +103,42 @@ pub fn minkowski_reduce(cell: &Cell) -> Result<Cell, Error> {
     if is_minkowski_reduced(cell) {
         return Ok(*cell);
     }
-    let mut basis = [cell.a(), cell.b(), cell.c()];
-    for _ in 0..MAX_IT {
-        sort_by_length(&mut basis);
-        let (head, tail) = basis.split_at_mut(1);
-        gauss_pair(&mut head[0], &mut tail[0]);
-        subtract_plane(&mut basis);
-        sort_by_length(&mut basis);
-        let trial = Cell::from_vectors(basis[0], basis[1], basis[2], cell.origin())?;
-        if is_minkowski_reduced(&trial) {
-            return Ok(trial);
-        }
-        if n2(basis[2]) + TOL >= n2(basis[1]) && n2(basis[1]) + TOL >= n2(basis[0]) {
-            // Gauss + plane subtract stalled; accept if the 12
-            // inequalities hold after one more sort.
-            if is_minkowski_reduced(&trial) {
-                return Ok(trial);
+    let h = [cell.a(), cell.b(), cell.c()];
+    let row = reduce(&h).ok_or(Error::BadBox)?;
+    let reduced = Cell::from_vectors(row[0].v, row[1].v, row[2].v, cell.origin())?;
+    if is_minkowski_reduced(&reduced) {
+        Ok(reduced)
+    } else {
+        Err(Error::BadBox)
+    }
+}
+
+/// Pairwise reduction, then the closest-vector step of Nguyen and Stehlé
+/// in the plane of the two short vectors, until neither shortens a
+/// vector. Every vector is a combination of the caller's with exact
+/// integers, so no step inherits the rounding of the step before it.
+fn reduce(h: &[[f64; 3]; 3]) -> Option<[Row; 3]> {
+    let mut row = Row::basis(h);
+    // Each round but the last shortens the longest vector.
+    for _ in 0..4096 {
+        shorten(h, &mut row)?;
+        let mut best = row[2];
+        for (i, j) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            let t = row[2].plus(i, row[0], h)?.plus(j, row[1], h)?;
+            if n2(t.v) < n2(best.v) {
+                best = t;
             }
         }
+        if best == row[2] {
+            return Some(row);
+        }
+        row[2] = best;
     }
-    Cell::from_vectors(basis[0], basis[1], basis[2], cell.origin())
-}
-
-fn n2(v: [f64; 3]) -> f64 {
-    v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
-}
-
-fn add(u: [f64; 3], v: [f64; 3]) -> [f64; 3] {
-    [u[0] + v[0], u[1] + v[1], u[2] + v[2]]
-}
-
-fn scale(s: f64, v: [f64; 3]) -> [f64; 3] {
-    [s * v[0], s * v[1], s * v[2]]
+    None
 }
 
 fn lin(c: [f64; 3], a: [f64; 3], b: [f64; 3], d: [f64; 3]) -> [f64; 3] {
     add(add(scale(c[0], a), scale(c[1], b)), scale(c[2], d))
-}
-
-fn dot(u: [f64; 3], v: [f64; 3]) -> f64 {
-    u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
-}
-
-fn sort_by_length(basis: &mut [[f64; 3]; 3]) {
-    if n2(basis[0]) > n2(basis[1]) {
-        basis.swap(0, 1);
-    }
-    if n2(basis[1]) > n2(basis[2]) {
-        basis.swap(1, 2);
-    }
-    if n2(basis[0]) > n2(basis[1]) {
-        basis.swap(0, 1);
-    }
-}
-
-/// Lagrange/Gauss reduction of two vectors.
-fn gauss_pair(u: &mut [f64; 3], v: &mut [f64; 3]) {
-    for _ in 0..MAX_IT {
-        if n2(*v) + TOL < n2(*u) {
-            std::mem::swap(u, v);
-        }
-        let uu = n2(*u);
-        if uu < TOL {
-            return;
-        }
-        let n = (dot(*u, *v) / uu).round() as i32;
-        if n == 0 {
-            return;
-        }
-        *v = add(*v, scale(-f64::from(n), *u));
-    }
-}
-
-/// Subtract the nearest integer combination of the two short vectors
-/// from the third (Nguyen–Stehlé closest-vector step in the plane).
-fn subtract_plane(basis: &mut [[f64; 3]; 3]) {
-    let u = basis[0];
-    let v = basis[1];
-    let mut w = basis[2];
-    let uu = n2(u);
-    let vv = n2(v);
-    if uu < TOL || vv < TOL {
-        return;
-    }
-    // One Gauss-style pass in the plane of u,v, then a 3x3 stencil
-    // around that image. Enough for 3D Minkowski in practice.
-    let nu = (dot(w, u) / uu).round();
-    w = add(w, scale(-nu, u));
-    let nv = (dot(w, v) / vv).round();
-    w = add(w, scale(-nv, v));
-    let mut best = w;
-    let mut best2 = n2(w);
-    for i in -1..=1 {
-        for j in -1..=1 {
-            if i == 0 && j == 0 {
-                continue;
-            }
-            let t = add(add(w, scale(f64::from(i), u)), scale(f64::from(j), v));
-            let t2 = n2(t);
-            if t2 < best2 {
-                best2 = t2;
-                best = t;
-            }
-        }
-    }
-    basis[2] = best;
 }
 
 #[cfg(test)]

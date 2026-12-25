@@ -170,16 +170,25 @@ fn norm(v: [f64; 3]) -> f64 {
 }
 
 /// A lattice vector by its coefficients, with its rounded value.
-#[derive(Clone, Copy, Debug, Default)]
-struct Row {
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Row {
     m: [f64; 3],
-    v: [f64; 3],
+    pub(crate) v: [f64; 3],
 }
 
 impl Row {
+    /// The caller's three vectors.
+    pub(crate) fn basis(h: &[[f64; 3]; 3]) -> [Row; 3] {
+        [0, 1, 2].map(|i| {
+            let mut m = [0.0; 3];
+            m[i] = 1.0;
+            Row { m, v: h[i] }
+        })
+    }
+
     /// `self + f other`, or `None` once a coefficient is not an exact
     /// double.
-    fn plus(self, f: f64, other: Row, h: &[[f64; 3]; 3]) -> Option<Row> {
+    pub(crate) fn plus(self, f: f64, other: Row, h: &[[f64; 3]; 3]) -> Option<Row> {
         let m = add(self.m, scale(f, other.m));
         let exact = |x: f64| x.abs() < EXACT;
         if !(m.iter().all(|&x| exact(x)) && other.m.iter().all(|&x| exact(f * x))) {
@@ -201,7 +210,7 @@ impl Row {
 
 /// Size reduction: subtract rounded projections onto shorter vectors
 /// while that shortens them.
-fn shorten(h: &[[f64; 3]; 3], row: &mut [Row]) -> Option<()> {
+pub(crate) fn shorten(h: &[[f64; 3]; 3], row: &mut [Row]) -> Option<()> {
     // Every pass but the last at least shortens one vector; the bound is
     // far past what the exponent range allows for a planar pair.
     for _ in 0..4096 {
@@ -228,6 +237,39 @@ fn shorten(h: &[[f64; 3]; 3], row: &mut [Row]) -> Option<()> {
         }
     }
     None
+}
+
+/// Bring the tilts of `b` along `a`, of `c` along the part of `b` normal
+/// to `a`, and of `c` along `a` within half an edge. Whether any vector
+/// moved, or `None` once a coefficient is not an exact double.
+pub(crate) fn shift_tilts(h: &[[f64; 3]; 3], row: &mut [Row; 3]) -> Option<bool> {
+    // A tilt of half an edge up to rounding stays where it is.
+    const HALF: f64 = 0.5 + 0.5e-12;
+    let count = |v: [f64; 3], edge: [f64; 3]| {
+        let t = dot(v, edge) / n2(edge);
+        if t.abs() <= HALF {
+            0.0
+        } else {
+            round_away(t)
+        }
+    };
+    let mut moved = false;
+    let mut shift = |row: &mut [Row; 3], i: usize, j: usize, q: f64| {
+        if q != 0.0 {
+            row[i] = row[i].plus(-q, row[j], h)?;
+            moved = true;
+        }
+        Some(())
+    };
+    let q = count(row[1].v, row[0].v);
+    shift(row, 1, 0, q)?;
+    let (a, b) = (row[0].v, row[1].v);
+    let normal = add(b, scale(-dot(b, a) / n2(a), a));
+    let q = count(row[2].v, normal);
+    shift(row, 2, 1, q)?;
+    let q = count(row[2].v, row[0].v);
+    shift(row, 2, 0, q)?;
+    Some(moved)
 }
 
 /// Delone steps on a superbasis until every pairwise product is at most
