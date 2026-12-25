@@ -39,9 +39,9 @@
 //!   On a tie it keeps the engine wrap. A cell with a slant above 1024
 //!   and a difference of hundreds of cells take the same search with
 //!   error-free sums and products. Where the rounding of the inputs
-//!   leaves the nearest image undecided, the result is NaN, and
-//!   [`Cell::try_displacement_euclidean`] and the batches return
-//!   [`Error::UndecidedImage`].
+//!   leaves the nearest image undecided, the result is the candidate the
+//!   search kept, and [`Cell::try_displacement_euclidean`] and the batches
+//!   return [`Error::UndecidedImage`].
 //!
 //! # Batch kernels, fixed-point, and partial periodicity
 //!
@@ -71,8 +71,8 @@
 //! [`Error::UndecidedImage`] signals a nearest image that the rounding of
 //! the inputs leaves open. Individual distance and displacement methods
 //! on [`Cell`] and [`PartialCell`] return no error once the cell has been
-//! constructed; the Euclidean ones give NaN for an undecided image, and
-//! `try_displacement_euclidean` gives the error.
+//! constructed; the Euclidean ones keep the candidate of an undecided
+//! image, and `try_displacement_euclidean` gives the error.
 //! [`wrap_ortho_half_strict`] never panics and returns `NaN` for a
 //! non-finite component or a non-finite or non-positive length.
 //!

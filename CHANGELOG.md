@@ -12,9 +12,9 @@ The default build enables `rgsafemath` beside `capi`.
 That feature requires rgsafemath-core 0.13.1.
 The rgsafemath-core 0.13.1 release publishes `batchgeom`.
 
-`MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. The other rows are written. The ABI is minor version 1.
+`MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. Every row is written, and an undecided row keeps the candidate the search kept. The ABI is minor version 1.
 
-`Cell::try_displacement_euclidean` and `PartialCell::try_displacement_euclidean` return `Error::UndecidedImage` where the rounding of the cell and of the positions leaves the nearest image open. `displacement_euclidean` and `dist2_euclidean` give NaN there.
+`Cell::try_displacement_euclidean` and `PartialCell::try_displacement_euclidean` return `Error::UndecidedImage` where the rounding of the cell and of the positions leaves the nearest image open. `displacement_euclidean` and `dist2_euclidean` keep the candidate the search kept there.
 
 ### Changed
 
@@ -22,7 +22,7 @@ The package manifest requires Rust 1.91.1.
 
 The tests for a restricted cell, for reduced tilts, and for a tie are relative to the cell, so the length unit no longer changes the image that a very small cell returns.
 
-The Euclidean batches, the C ABI, C++, and Python report an undecided nearest image as an error, after a batch has written every other row. A Rust `match` on `Error` without a wildcard needs an arm for `UndecidedImage`.
+The Euclidean batches and the C ABI report an undecided nearest image as an error, after they have written the candidate the search kept. C++ and Python return that candidate. A Rust `match` on `Error` without a wildcard needs an arm for `UndecidedImage`.
 
 ### Fixed
 

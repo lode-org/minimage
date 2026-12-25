@@ -659,7 +659,8 @@ fn pbc_abi_refuses_bad_input_and_reports_it() {
     assert!((d2 - (0.25 + 0.25 + 1600.0)).abs() < 1e-9);
 }
 
-/// An undecided image is status 1 with a message and NaN, in each call.
+/// An undecided image is status 1 with a message, and the output keeps
+/// the candidate the search kept.
 #[test]
 fn the_abi_refuses_an_undecided_image() {
     let rows = [4.1, 0.3, 0.0, 4.1e7, 3.0e6 + 6.0, 0.0, 0.0, 0.0, 7.0];
@@ -681,7 +682,9 @@ fn the_abi_refuses_an_undecided_image() {
     unsafe {
         let call = minimage::minimage_displacement_euclidean;
         refused(call(&raw, p.as_ptr(), half.as_ptr(), dr.as_mut_ptr()));
-        assert!(dr.iter().all(|x| x.is_nan()));
+        assert!(dr.iter().all(|x| x.is_finite()));
+        let n2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+        assert!((n2 - 9.0).abs() < 1e-6, "{dr:?}");
         assert_eq!(call(&raw, p.as_ptr(), near.as_ptr(), dr.as_mut_ptr()), 0);
         assert!((dr[0] - 0.1).abs() < 1e-6 && (dr[1] - 0.1).abs() < 1e-6);
     }
@@ -696,7 +699,10 @@ fn the_abi_refuses_an_undecided_image() {
             out.as_mut_ptr(),
         ));
     }
-    assert!((out[0] - 0.02).abs() < 1e-6 && out[1].is_nan(), "{out:?}");
+    assert!(
+        (out[0] - 0.02).abs() < 1e-6 && (out[1] - 9.0).abs() < 1e-6,
+        "{out:?}"
+    );
     for periodic in [[1, 1, 1], [1, 1, 0]] {
         let (status, slab) = pbc_cell(&rows, periodic);
         assert_eq!(status, 0);
@@ -714,7 +720,7 @@ fn the_abi_refuses_an_undecided_image() {
                 &mut d2,
             ));
         }
-        assert!(dr.iter().all(|x| x.is_nan()) && d2.is_nan());
+        assert!(dr.iter().all(|x| x.is_finite()) && d2.is_finite());
     }
 }
 
