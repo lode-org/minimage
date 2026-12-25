@@ -237,8 +237,7 @@ pub fn ring_centroid(cell: &Cell, beads: usize, xyz: &[[f64; 3]]) -> Result<Vec<
         for b in 1..beads {
             let bead = xyz[b * atoms + a];
             let d = cell.displacement_euclidean(*first, bead);
-            if d.iter().any(|e| !e.is_finite())
-                && first.iter().chain(&bead).all(|e| e.is_finite())
+            if d.iter().any(|e| !e.is_finite()) && first.iter().chain(&bead).all(|e| e.is_finite())
             {
                 return Err(Error::UndecidedImage);
             }

@@ -878,14 +878,18 @@ impl PyCell {
         if let Some(b) = dlpack::borrow(qs)? {
             let rows = b.rows_f64("qs")?;
             let mut out = vec![0.0; rows.len()];
-            without_gil(py, || kept_undecided(dist2_euclidean_many(&cell, p, &rows, &mut out)))?;
+            without_gil(py, || {
+                kept_undecided(dist2_euclidean_many(&cell, p, &rows, &mut out))
+            })?;
             drop(rows);
             drop(b);
             return out_f64(py, out);
         }
         let packed = triples(qs, "qs")?;
         let mut out = vec![0.0; packed.len()];
-        without_gil(py, || kept_undecided(dist2_euclidean_many(&cell, p, &packed, &mut out)))?;
+        without_gil(py, || {
+            kept_undecided(dist2_euclidean_many(&cell, p, &packed, &mut out))
+        })?;
         out.into_py_any(py)
     }
 
@@ -910,7 +914,9 @@ impl PyCell {
         };
         let mut out = vec![0.0; rp.len()];
         let cell = self.inner;
-        without_gil(py, || kept_undecided(dist2_euclidean_pairs(&cell, &rp, &rq, &mut out)))?;
+        without_gil(py, || {
+            kept_undecided(dist2_euclidean_pairs(&cell, &rp, &rq, &mut out))
+        })?;
         drop(rp);
         drop(rq);
         drop(bp);

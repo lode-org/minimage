@@ -109,8 +109,7 @@ impl Lattice {
         };
         if status != MINIMAGE_STATUS_OK {
             assert!(
-                status == MINIMAGE_STATUS_UNDECIDED
-                    || out.iter().flatten().all(|v| v.is_nan()),
+                status == MINIMAGE_STATUS_UNDECIDED || out.iter().flatten().all(|v| v.is_nan()),
                 "a failed call writes nothing"
             );
             return Err(status);
