@@ -18,13 +18,11 @@ WORK="$(realpath "${WORK}")"
 
 HOST="${WORK}/host"
 SUB="${HOST}/subprojects/minimage-headers"
-mkdir -p "${SUB}/include" "${SUB}/scripts"
+mkdir -p "${SUB}/include"
 cp "${ROOT_DIR}/tests/headers-consumer/meson.build" "${HOST}/meson.build"
 cp "${ROOT_DIR}/tests/c/abi_host.c" "${HOST}/abi_host.c"
 cp "${ROOT_DIR}/tests/cpp/abi_host.cpp" "${HOST}/abi_host.cpp"
 cp "${ROOT_DIR}/include/minimage.h" "${ROOT_DIR}/include/minimage_abi.hpp" "${SUB}/include/"
-cp "${ROOT_DIR}/Cargo.toml" "${SUB}/Cargo.toml"
-cp "${ROOT_DIR}/scripts/crate_version.py" "${SUB}/scripts/crate_version.py"
 cp "${ROOT_DIR}/packaging/minimage-headers/meson.build" "${SUB}/meson.build"
 
 # A PATH with meson, ninja, python3, and the compilers under their plain

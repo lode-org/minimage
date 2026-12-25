@@ -1,7 +1,7 @@
 project(
   'minimage',
   ['c', 'cpp'],
-  version: run_command('scripts/crate_version.py', check: true).stdout().strip(),
+  version: '0.3.7',
   meson_version: '>=1.2.0',
   license: 'MIT',
   default_options: [

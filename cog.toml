@@ -7,14 +7,9 @@ branch_whitelist = []
 skip_ci = "[skip ci]"
 skip_untracked = false
 pre_bump_hooks = [
-  "python3 scripts/crate_version.py --set {{version}}",
-  "python3 scripts/sync-version.py --release",
-  "python3 -m towncrier build --yes --version {{version}}",
-  "python3 scripts/check_version_lockstep.py --tag v{{version}}",
+  "uv run -q https://raw.githubusercontent.com/stackhands/.github/3b2949956541c2d5a44f82d1efe62d3e060440c5/tools/release/prepare.py {{version}}",
 ]
-post_bump_hooks = []
-pre_package_bump_hooks = []
-post_package_bump_hooks = []
+
 tag_prefix = "v"
 
 [git_hooks]

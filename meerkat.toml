@@ -1,0 +1,12 @@
+[version]
+files = [
+  "README.md",
+  { path = "README.md", text = "find_package(minimage {minor} " },
+  "docs/orgmode/getting-started.org",
+  { path = "docs/orgmode/getting-started.org", text = "find_package(minimage {minor} " },
+  "website/getting-started.html",
+  { path = "website/getting-started.html", text = "find_package(minimage {minor} " },
+  "packaging/wrapdb/minimage-headers.wrap",
+  "packaging/wrapdb/minimage.wrap",
+  { path = "tests/cmake-consumer/CMakeLists.txt", text = "find_package(minimage {minor} " },
+]

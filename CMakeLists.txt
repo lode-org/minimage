@@ -1,21 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Version source of truth: Cargo.toml [workspace.package].version, read by the
-# same script as meson.build. find_program() works before project().
 find_program(MINIMAGE_PYTHON NAMES python3 python REQUIRED)
-execute_process(
-  COMMAND "${MINIMAGE_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/crate_version.py"
-  OUTPUT_VARIABLE MINIMAGE_VERSION
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-  COMMAND_ERROR_IS_FATAL ANY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml")
-
-string(REGEX REPLACE "([0-9]*)\\.([0-9]*)\\.([0-9]*).*" "\\1.\\2.\\3"
-  MINIMAGE_CMAKE_VERSION "${MINIMAGE_VERSION}")
-project(minimage VERSION ${MINIMAGE_CMAKE_VERSION} LANGUAGES C CXX)
-set(PROJECT_VERSION ${MINIMAGE_VERSION})
-message(STATUS "minimage version ${MINIMAGE_VERSION}")
+project(minimage VERSION 0.3.7 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)

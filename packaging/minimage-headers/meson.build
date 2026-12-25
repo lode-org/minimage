@@ -4,12 +4,11 @@
 # nothing to link. packaging/wrapdb/minimage-headers.wrap fetches the
 # minimage sources and lays this file over their meson.build
 # (patch_directory), so configuring the subproject never looks for cargo
-# or rustc. The version comes from Cargo.toml through Python, which runs
-# Meson anyway.
+# or rustc.
 project(
   'minimage-headers',
   'c',
-  version: run_command('scripts/crate_version.py', check: true).stdout().strip(),
+  version: '0.3.7',
   license: 'MIT',
   meson_version: '>=1.2.0',
 )
