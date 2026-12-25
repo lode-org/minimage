@@ -37,8 +37,46 @@ pub fn wrap_many(cell: &Cell, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) -> Resul
     if out.len() != diffs.len() {
         return Err(Error::BufferSize);
     }
-    crate::fused::wrap_many(cell.frame(), diffs, out);
+    crate::fused::wrap_many_in(cell, diffs, out);
     Ok(())
+}
+
+/// [`wrap_many`] for one batch in the cell with rows `rows`.
+///
+/// The result has the bits of [`Cell::from_ase`] followed by
+/// [`wrap_many`]. It is faster on a short batch, because it builds no
+/// [`Cell`] where the wrap does not need one. Keep a [`Cell`] to wrap
+/// several batches in the same box.
+///
+/// # Errors
+///
+/// Returns [`Error::BufferSize`] if `out.len() != diffs.len()`, and
+/// [`Error::BadBox`] where [`Cell::from_ase`] does.
+///
+/// ```
+/// use minimage::wrap_many_from_ase;
+///
+/// # fn main() -> Result<(), minimage::Error> {
+/// let rows = [[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]];
+/// let mut out = [[0.0; 3]; 1];
+/// wrap_many_from_ase(&rows, &[[9.2, 0.0, 0.0]], &mut out)?;
+/// assert!((out[0][0] + 0.8).abs() < 1e-12);
+/// # Ok(())
+/// # }
+/// ```
+pub fn wrap_many_from_ase(
+    rows: &[[f64; 3]; 3],
+    diffs: &[[f64; 3]],
+    out: &mut [[f64; 3]],
+) -> Result<(), Error> {
+    if out.len() != diffs.len() {
+        return Err(Error::BufferSize);
+    }
+    if let Some(frame) = Cell::frame_from_ase(rows) {
+        crate::fused::wrap_many_by(&frame, diffs, out);
+        return Ok(());
+    }
+    wrap_many(&Cell::from_ase(*rows)?, diffs, out)
 }
 
 /// Squared MIC distances from `p` to each packed candidate in `qs`.
@@ -65,7 +103,7 @@ pub fn dist2_many(cell: &Cell, p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) ->
     if out.len() != qs.len() {
         return Err(Error::BufferSize);
     }
-    crate::fused::dist2_many(cell.frame(), p, qs, out);
+    crate::fused::dist2_many_in(cell, p, qs, out);
     Ok(())
 }
 
@@ -102,7 +140,7 @@ pub fn dist2_pairs(
     if ps.len() != qs.len() || out.len() != ps.len() {
         return Err(Error::BufferSize);
     }
-    crate::fused::dist2_pairs(cell.frame(), ps, qs, out);
+    crate::fused::dist2_pairs_in(cell, ps, qs, out);
     Ok(())
 }
 
@@ -154,7 +192,7 @@ pub(crate) fn euclidean_many(
     out: &mut [f64],
 ) -> Result<(), Error> {
     if cell.is_ortho() {
-        crate::fused::dist2_many(cell.frame(), p, qs, out);
+        crate::fused::dist2_many_in(cell, p, qs, out);
         return Ok(());
     }
     decided(if cell.is_slanted() {
@@ -237,7 +275,7 @@ pub(crate) fn euclidean_pairs(
     out: &mut [f64],
 ) -> Result<(), Error> {
     if cell.is_ortho() {
-        crate::fused::dist2_pairs(cell.frame(), ps, qs, out);
+        crate::fused::dist2_pairs_in(cell, ps, qs, out);
         return Ok(());
     }
     decided(if cell.is_slanted() {
@@ -315,7 +353,7 @@ pub(crate) fn euclidean_pairs_warm(
     out: &mut [f64],
 ) -> Result<(), Error> {
     if cell.is_ortho() {
-        crate::fused::dist2_pairs(cell.frame(), ps, qs, out);
+        crate::fused::dist2_pairs_in(cell, ps, qs, out);
         return Ok(());
     }
     let refused = if cell.is_slanted() {
@@ -584,5 +622,111 @@ mod tests {
             let s = cell.displacement([0.0, 0.0, 0.0], *d);
             assert!((o[0] - s[0]).abs() < 1e-12);
         }
+    }
+
+    fn cloud(n: usize, span: f64) -> Vec<[f64; 3]> {
+        let mut s = 0x9e37_79b9_7f4a_7c15_u64 ^ n as u64;
+        let mut next = || {
+            s = s
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((s >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * span
+        };
+        (0..n).map(|_| [next(), next(), next()]).collect()
+    }
+
+    /// Orthorhombic, orthorhombic within the tolerance, general, restricted.
+    const ROWS: [[[f64; 3]; 3]; 4] = [
+        [[10.0, 0.0, 0.0], [0.0, 11.0, 0.0], [0.0, 0.0, 12.0]],
+        [[10.0, 1e-12, 0.0], [0.0, 11.1, 1e-12], [3e-12, 0.0, 12.3]],
+        [[8.0, 0.4, 0.1], [0.2, 7.0, 0.3], [0.1, 0.2, 9.0]],
+        [[9.0, 0.0, 0.0], [3.0, 8.0, 0.0], [1.0, -2.0, 7.0]],
+    ];
+
+    #[test]
+    fn every_path_stores_the_bits_of_the_single_pair_calls() {
+        for path in crate::simd::paths_to_compare() {
+            let _guard = crate::simd::force(path);
+            for rows in ROWS {
+                let cell = Cell::from_ase(rows).unwrap();
+                for n in (0usize..=17).chain([33, 100]) {
+                    // Inside the box, past two boxes, past every fast range.
+                    for span in [1.0, 20.0, 1.0e3, 1.0e8, 1.0e18] {
+                        let (ps, qs) = (cloud(n, 1.0), cloud(n, span));
+                        let p = [0.3, -0.2, 0.1];
+                        let at = format!("{} {rows:?} n={n} span={span}", path.name());
+                        let mut got = vec![f64::NAN; n];
+                        dist2_many(&cell, p, &qs, &mut got).unwrap();
+                        for (q, o) in qs.iter().zip(&got) {
+                            assert_eq!(o.to_bits(), cell.dist2(p, *q).to_bits(), "many {at}");
+                        }
+                        dist2_pairs(&cell, &ps, &qs, &mut got).unwrap();
+                        for ((p, q), o) in ps.iter().zip(&qs).zip(&got) {
+                            assert_eq!(o.to_bits(), cell.dist2(*p, *q).to_bits(), "pairs {at}");
+                        }
+                        let mut got = vec![[f64::NAN; 3]; n];
+                        wrap_many(&cell, &qs, &mut got).unwrap();
+                        for (q, o) in qs.iter().zip(&got) {
+                            assert_eq!(*o, cell.wrap_diff(*q), "wrap {at}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn one_batch_wrap_matches_the_built_cell() {
+        let mut cells = ROWS.to_vec();
+        cells.extend([
+            [[-10.0, 0.0, 0.0], [0.0, 11.0, 0.0], [0.0, 0.0, 12.0]],
+            [[0.0, 0.0, 10.0], [11.0, 0.0, 0.0], [0.0, 12.0, 0.0]],
+            [[8.0, 1e-9, 0.0], [0.2, 7.0, 0.0], [0.1, 0.2, 9.0]],
+            [[8.0, 1e-7, 0.0], [0.2, 7.0, 0.0], [0.1, 0.2, 9.0]],
+            [[1e-7, 0.0, 0.0], [0.0, 1e-7, 0.0], [0.0, 0.0, 1e-7]],
+            [[1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [0.0, 1.0, 0.0]],
+            [[1e80, 1e79, 0.0], [0.0, 1e80, 0.0], [0.0, 0.0, 1e80]],
+            [[1e160, 0.0, 0.0], [0.0, 1e160, 0.0], [0.0, 0.0, 1.0]],
+            [[0.0; 3]; 3],
+            [[f64::NAN, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            [[1.0, f64::NAN, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            [[1.0, 0.0, 0.0], [f64::NAN, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, f64::INFINITY]],
+            [[1.0, 0.5, 0.0], [0.0, f64::INFINITY, 0.0], [0.0, 0.0, 1.0]],
+        ]);
+        cells.extend(
+            cloud(3 * 400, 20.0)
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|c| [c[0], c[1], c[2]]),
+        );
+        let mut direct = 0;
+        for rows in cells {
+            for n in [0usize, 1, 4, 9] {
+                let diffs = cloud(n, 40.0);
+                let mut got = vec![[0.0; 3]; n];
+                let done = wrap_many_from_ase(&rows, &diffs, &mut got);
+                match Cell::from_ase(rows) {
+                    Ok(cell) => {
+                        let mut want = vec![[0.0; 3]; n];
+                        wrap_many(&cell, &diffs, &mut want).unwrap();
+                        done.unwrap();
+                        let bits = |v: &[[f64; 3]]| -> Vec<u64> {
+                            v.iter().flatten().map(|x| x.to_bits()).collect()
+                        };
+                        assert_eq!(bits(&got), bits(&want), "{rows:?}");
+                    }
+                    Err(e) => assert_eq!(done.unwrap_err(), e, "{rows:?}"),
+                }
+            }
+            direct += usize::from(Cell::frame_from_ase(&rows).is_some());
+        }
+        assert!(direct > 390, "only {direct} cells skipped the constructor");
+        let mut short = [[0.0; 3]; 1];
+        assert_eq!(
+            wrap_many_from_ase(&ROWS[0], &[[0.0; 3]; 2], &mut short),
+            Err(Error::BufferSize)
+        );
     }
 }

@@ -26,15 +26,21 @@ if [ -n "${build_target}" ]; then
 fi
 
 case "$(uname -s)" in
-  Darwin) library="${profile_dir}/libminimage.dylib" ;;
-  Linux) library="${profile_dir}/libminimage.so" ;;
+  Darwin)
+    library="${profile_dir}/libminimage.dylib"
+    # Apple nm rejects a long option and lists defined globals with -gU.
+    symbols="$(nm -gU "${library}" | awk '{print $NF}' | sed 's/^_//')"
+    ;;
+  Linux)
+    library="${profile_dir}/libminimage.so"
+    # Keep the long option. Do not pass -U on this host.
+    symbols="$(nm -g --defined-only "${library}" | awk '{print $NF}')"
+    ;;
   *)
     echo "unsupported platform for C ABI symbol check: $(uname -s)" >&2
     exit 1
     ;;
 esac
-
-symbols="$(nm -g --defined-only "${library}" | awk '{print $NF}')"
 printf '%s\n' "${symbols}" | awk '/^minimage_/ { print }'
 
 if printf '%s\n' "${symbols}" | awk '/^mi_/ { found = 1 } END { exit !found }'; then

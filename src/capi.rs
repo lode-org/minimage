@@ -901,7 +901,7 @@ pub unsafe extern "C" fn minimage_wrap_many(
     } else {
         unsafe { slice::from_raw_parts_mut(out as *mut [f64; 3], n) }
     };
-    match with_cell(simbox, |cell| fused::wrap_many(cell.frame(), diffs, out)) {
+    match with_cell(simbox, |cell| fused::wrap_many_in(cell, diffs, out)) {
         Ok(()) => 0,
         Err(e) => e,
     }
@@ -989,7 +989,7 @@ pub unsafe extern "C" fn minimage_dist2_many(
     } else {
         unsafe { slice::from_raw_parts_mut(out, n) }
     };
-    match with_cell(simbox, |cell| fused::dist2_many(cell.frame(), p, qs, out)) {
+    match with_cell(simbox, |cell| fused::dist2_many_in(cell, p, qs, out)) {
         Ok(()) => 0,
         Err(e) => e,
     }
@@ -1028,7 +1028,7 @@ pub unsafe extern "C" fn minimage_dist2_pairs(
     } else {
         unsafe { slice::from_raw_parts_mut(out, n) }
     };
-    match with_cell(simbox, |cell| fused::dist2_pairs(cell.frame(), ps, qs, out)) {
+    match with_cell(simbox, |cell| fused::dist2_pairs_in(cell, ps, qs, out)) {
         Ok(()) => 0,
         Err(e) => e,
     }
