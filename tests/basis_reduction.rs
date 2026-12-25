@@ -201,3 +201,15 @@ fn the_length_unit_does_not_change_the_minkowski_test() {
     let reduced = minkowski_reduce(&sheared).unwrap();
     assert!((reduced.b()[0].abs() - 3e-8).abs() < 1e-20, "{reduced:?}");
 }
+
+/// Only the coefficients of the reduced edges have to be exact. On the way
+/// there `c - 2^30 b` holds `2^60` copies of `a`.
+#[test]
+fn a_large_step_on_the_way_is_not_a_refusal() {
+    let (p30, p60) = (2f64.powi(30), 2f64.powi(60));
+    let c =
+        Cell::from_vectors([1.0, 0.0, 0.0], [p30, 1.0, 0.0], [p60, p30, 1.0], [0.0; 3]).unwrap();
+    let reduced = c.reduce_tilts().unwrap();
+    assert_eq!(reduced.b(), [0.0, 1.0, 0.0]);
+    assert_eq!(reduced.c(), [0.0, 0.0, 1.0]);
+}
