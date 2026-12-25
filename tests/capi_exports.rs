@@ -148,8 +148,14 @@ fn build_cdylib(manifest_dir: &Path) -> PathBuf {
 }
 
 fn exported_symbols(library: &Path) -> BTreeSet<String> {
+    // Apple nm rejects the GNU long option. -U lists defined symbols only.
+    let nm_args: &[&str] = if cfg!(target_os = "macos") {
+        &["-gU"]
+    } else {
+        &["-g", "--defined-only"]
+    };
     let output = Command::new("nm")
-        .args(["-g", "--defined-only"])
+        .args(nm_args)
         .arg(library)
         .output()
         .expect("run nm");
