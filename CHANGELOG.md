@@ -45,7 +45,7 @@ The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
 
 `is_minkowski_reduced` and `minkowski_reduce` compare lengths relative to the cell, so the length unit no longer changes the answer: a hexagonal prism with edges of 1000 was reported as not reduced. The reduction of a cell at the limit of the inequalities no longer runs 10,000 rounds.
 
-`ring_centroid` averages each bead at its image nearest to bead 0 in a cell of any shape. It rounded the fractional differences before, so in a slanted cell the centre could be half a cell off without an error. A bead whose nearest image the rounding of the input leaves open is now `Error::UndecidedImage`, and in C, C++, and Python an error too.
+`ring_centroid` averages each bead at its image nearest to bead 0 in a cell of any shape. It rounded the fractional differences before, so in a slanted cell the centre could be half a cell off without an error. An undecided image with a finite candidate keeps that candidate, and the mean follows it. `Error::UndecidedImage` is the result in Rust, C, C++, and Python when the inputs are finite and the candidate is not.
 
 The Euclidean nearest image of a strongly slanted cell is the nearest one. The reduction of the lattice stopped against a tolerance that grew with the longest vector, so at a slant of `1e5` it could leave out a neighbour, and an image came back up to 1.7 length units too long. Past a slant of 1024, or a difference of hundreds of cells, minimage now reduces the lattice and evaluates the image with error-free sums and products. The error-free operations follow `rgsafemath`.
 

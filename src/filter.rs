@@ -200,7 +200,7 @@ fn filter_runs(
 /// `xyz` is bead-major in the same length units as `cell`: bead `b`,
 /// atom `a` is `xyz[b * atoms + a]`, with `atoms = xyz.len() / beads`.
 /// Each bead counts at its image nearest to bead 0
-/// ([`Cell::try_displacement_euclidean`]), for any cell shape. The mean
+/// ([`Cell::displacement_euclidean`]), for any cell shape. The mean
 /// then moves by whole lattice vectors into the primary cell, whose faces
 /// it can miss by rounding. A bead that is as near to bead 0 as to an image
 /// of bead 0 has no single image; the mean then follows the one the search
@@ -210,8 +210,8 @@ fn filter_runs(
 ///
 /// - [`Error::Empty`] if `beads == 0`, `xyz` is empty, or `xyz.len()` is
 ///   not a multiple of `beads`.
-/// - [`Error::UndecidedImage`] if the rounding of the cell and of the
-///   positions leaves the nearest image of a bead open.
+/// - [`Error::UndecidedImage`] if bead 0 and the bead are finite and the
+///   nearest image has no finite candidate.
 ///
 /// ```
 /// use minimage::{ring_centroid, Cell};
