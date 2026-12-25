@@ -24,8 +24,11 @@ fn sha(bytes: &[u8]) -> String {
     out
 }
 
+/// A NaN hashes as `f64::NAN`: Rust leaves the sign and payload of a NaN
+/// result unspecified, and optimized builds flip the sign of some.
 fn push_f64(buf: &mut Vec<u8>, xs: &[f64]) {
     for x in xs {
+        let x = if x.is_nan() { f64::NAN } else { *x };
         buf.extend_from_slice(&x.to_le_bytes());
     }
 }
