@@ -1946,10 +1946,13 @@ pub unsafe extern "C" fn minimage_filter_shifted(
 
 /// Ring-polymer centroid in the cell's length units.
 ///
-/// `xyz` is bead-major `(beads * atoms, 3)`; `out` receives `atoms`
-/// positions wrapped into the primary cell. Returns `0` on success, or
-/// `1` on failure (`beads == 0`, `atoms == 0`, null pointer, integer
-/// overflow in `beads * atoms`, or invalid `simbox`).
+/// `xyz` is bead-major `(beads * atoms, 3)`. Each bead counts at its image
+/// nearest to bead 0, for any cell shape, and `out` receives `atoms`
+/// positions inside the primary cell. Returns `0` on success, or `1` on
+/// failure (`beads == 0`, `atoms == 0`, null pointer, integer overflow in
+/// `beads * atoms`, invalid `simbox`, or a nearest image that the rounding
+/// of the cell and of the positions leaves undecided). `out` is written on
+/// success only.
 ///
 /// # Safety
 ///

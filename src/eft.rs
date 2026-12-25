@@ -50,6 +50,13 @@ pub(crate) struct Double {
     lo: f64,
 }
 
+impl From<f64> for Double {
+    #[inline(always)]
+    fn from(x: f64) -> Self {
+        Self { hi: x, lo: 0.0 }
+    }
+}
+
 impl Double {
     /// `a - b`, exactly.
     #[inline(always)]

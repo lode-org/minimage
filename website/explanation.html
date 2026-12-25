@@ -543,8 +543,8 @@ covers mismatched slice lengths or out-of-range atom indices in
 <code>filter_shifted</code>. <code>Error::Empty</code> covers zero dimensions, zero beads,
 empty coordinates, or misaligned bead lengths in <code>ring_centroid</code>.
 <code>Error::UndecidedImage</code> covers a nearest image that the rounding of the
-inputs leaves open, in <code>try_displacement_euclidean</code> and in the
-Euclidean batches. Once constructed, the other
+inputs leaves open, in <code>try_displacement_euclidean</code>, in the
+Euclidean batches and in <code>ring_centroid</code>. Once constructed, the other
 per-pair methods on <code>Cell</code> and <code>PartialCell</code> return no error
 (<code>dist2_shifted_indexed</code> panics on an out-of-bounds index, and
 <code>displacement_euclidean</code> and <code>dist2_euclidean</code> give NaN for an
