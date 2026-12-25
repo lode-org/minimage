@@ -646,7 +646,7 @@ mod tests {
             let ax = uniform(0.8, 6.0);
             let by = uniform(0.8, 6.0);
             let cz = uniform(0.8, 6.0);
-            let skew = cases % 4 != 0;
+            let skew = !cases.is_multiple_of(4);
             let rows = if skew {
                 [
                     [ax, 0.0, 0.0],
@@ -677,7 +677,7 @@ mod tests {
                 _ => [true; 3],
             };
             let probe = uniform(0.4, 7.0);
-            let half = cases % 2 == 0;
+            let half = cases.is_multiple_of(2);
             let label = format!("case {cases}");
             let rows_at_probe =
                 assert_matches_reference(&cell, periodic, &xyz, probe, half, &label);
