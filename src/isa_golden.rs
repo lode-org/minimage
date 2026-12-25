@@ -228,23 +228,41 @@ fn digest() -> BTreeMap<String, String> {
     out
 }
 
+/// The `floor_fast` digest where `floor_fast(-0)` is `zero`.
+fn floor_hash(zero: f64) -> String {
+    let floor = scalars().into_iter().map(|x| {
+        if x == 0.0 && x.is_sign_negative() {
+            zero
+        } else {
+            crate::kernel::floor_fast(x)
+        }
+    });
+    let mut buf = Vec::new();
+    push_f64(&mut buf, &floor.collect::<Vec<_>>());
+    sha(&buf)
+}
+
 fn render(map: &BTreeMap<String, String>) -> String {
     let mut body = String::from(
         "# SHA-256 of little-endian output bytes on the scalar path, with every\n\
          # NaN written as f64::NAN and its fixed-point bits as zero.\n\
-         # The same digest is required on x86_64 and aarch64, except\n\
-         # floor_fast: its sign of zero follows the architecture.\n\
+         # The same digest is required on x86_64 and aarch64.\n\
          # Recipe: 24 awkward scalars (signed zero, subnormals, 1-ulp below 1,\n\
          # 2^52, a quiet NaN payload, halves) cycled into 67 packed triples.\n\
          # Cells: ortho 10x11x12, restricted triclinic, general triclinic with origin.\n\
          # round_away and floor_fast hash those scalars directly.\n\
+         # floor_fast(-0) is +0 on x86_64 and -0 elsewhere, so that one digest\n\
+         # differs by architecture. Both lines are recorded. Every other key matches.\n\
          # Set MINIMAGE_WRITE_GOLDEN=1 to regenerate from the scalar path.\n",
     );
     for (k, v) in map {
-        body.push_str(k);
-        body.push_str(" = \"");
-        body.push_str(v);
-        body.push_str("\"\n");
+        if k == "floor_fast" {
+            for zero in [0.0, -0.0] {
+                body.push_str(&format!("{k} = \"{}\"\n", floor_hash(zero)));
+            }
+        } else {
+            body.push_str(&format!("{k} = \"{v}\"\n"));
+        }
     }
     body
 }

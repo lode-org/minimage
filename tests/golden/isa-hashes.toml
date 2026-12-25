@@ -1,11 +1,12 @@
 # SHA-256 of little-endian output bytes on the scalar path, with every
 # NaN written as f64::NAN and its fixed-point bits as zero.
-# The same digest is required on x86_64 and aarch64, except
-# floor_fast: its sign of zero follows the architecture.
+# The same digest is required on x86_64 and aarch64.
 # Recipe: 24 awkward scalars (signed zero, subnormals, 1-ulp below 1,
 # 2^52, a quiet NaN payload, halves) cycled into 67 packed triples.
 # Cells: ortho 10x11x12, restricted triclinic, general triclinic with origin.
 # round_away and floor_fast hash those scalars directly.
+# floor_fast(-0) is +0 on x86_64 and -0 elsewhere, so that one digest
+# differs by architecture. Both lines are recorded. Every other key matches.
 # Set MINIMAGE_WRITE_GOLDEN=1 to regenerate from the scalar path.
 dist2_many_fixed32_general = "c2dec53284b12d19d63fe2aa53bd1889c1d40895c33bb69ffb4a12a6d3693e7a"
 dist2_many_fixed32_ortho = "f0e9f39d01ef113dd77ddef5ef128df38cf5eea873600a52f69b858d3e490ac9"
@@ -31,6 +32,7 @@ fixed_many_general = "8c506a4a52d0d99aab246b7cac5aed1daba77da46b039de9fc01519f85
 fixed_many_ortho = "0c074cf54746b0ad8a47ea522fffccc73840e118797a94b960c40d46a9a0699d"
 fixed_many_tri = "fe991c7ba8ed4513c9b9a7867e2f3212c6dd601181f2f1eb5a5b77febf3b43df"
 floor_fast = "df822e9695dda5e26c6dc72972e0d35276320e5416facf48304a1ed278725ae9"
+floor_fast = "fd491613730a0d5053fd84a65ab4cd810156c7e1aab6b9ba7715a150bba52b01"
 round_away = "80a2590229590f03c8c1dbf1ad00ef957f8b84f3c5a5fe7bd73709b4447b9ae8"
 wrap_many_general = "f3901ba719f97757abfc80d3f2b7442701723448026297b6ec5e07bf713a29b7"
 wrap_many_ortho = "7cb1838b484ee3a7b60abc65fad7cd7eb4e6c35a428006cf75e2dff245f9bcbe"
