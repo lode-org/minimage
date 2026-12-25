@@ -920,6 +920,59 @@ impl Cell {
         self.wrap_diff(dp)
     }
 
+    /// `Self::from_ase(rows).frame()` when the entries alone settle which
+    /// wrap the cell takes, without the face widths: `None` leaves it to the
+    /// constructor. One batch in a fresh cell spends most of its time on
+    /// three square roots and the divisions after them, which this skips.
+    #[inline(always)]
+    pub(crate) fn frame_from_ase(rows: &[[f64; 3]; 3]) -> Option<crate::fused::Frame> {
+        let [ax, ay, az] = opaque3(rows[0]);
+        let [bx, by, bz] = opaque3(rows[1]);
+        let [cx, cy, cz] = opaque3(rows[2]);
+        let lower = larger(larger(ay.abs(), az.abs()), bz.abs());
+        if lower == 0.0 {
+            let det = ax * by * cz;
+            let diagonal = bx == 0.0 && cx == 0.0 && cy == 0.0;
+            // A NaN edge fails the range as an infinite one does.
+            let edges = ax > 0.0 && by > 0.0 && cz > 0.0 && (1e-18..f64::INFINITY).contains(&det);
+            return (diagonal && edges && !(ay + az + bz).is_nan())
+                .then_some(crate::fused::Frame::Ortho([ax, by, cz]));
+        }
+        // The widths sum to at most the edge lengths, so to at most `size`:
+        // past this neither frame test can hold. Below `LARGEST` no width
+        // overflows to zero.
+        const LARGEST: f64 = 1e70;
+        let size = (ax.abs() + ay.abs() + az.abs())
+            + (bx.abs() + by.abs() + bz.abs())
+            + (cx.abs() + cy.abs() + cz.abs())
+            + 1.0;
+        if !(size < LARGEST && lower > 1e-9 * size) {
+            return None;
+        }
+        let bcx = by * cz - bz * cy;
+        let bcy = bz * cx - bx * cz;
+        let bcz = bx * cy - by * cx;
+        let cax = cy * az - cz * ay;
+        let cay = cz * ax - cx * az;
+        let caz = cx * ay - cy * ax;
+        let abx = ay * bz - az * by;
+        let aby = az * bx - ax * bz;
+        let abz = ax * by - ay * bx;
+        let det = ax * bcx + ay * bcy + az * bcz;
+        if det.abs() < 1e-18 {
+            return None;
+        }
+        let invdet = 1.0 / det;
+        Some(crate::fused::Frame::General(
+            [[ax, ay, az], [bx, by, bz], [cx, cy, cz]],
+            [
+                [bcx * invdet, cax * invdet, abx * invdet],
+                [bcy * invdet, cay * invdet, aby * invdet],
+                [bcz * invdet, caz * invdet, abz * invdet],
+            ],
+        ))
+    }
+
     /// The wrap this cell uses, for the fused batch kernels.
     #[inline(always)]
     pub(crate) fn frame(&self) -> crate::fused::Frame {
@@ -939,6 +992,22 @@ impl Cell {
             crate::fused::Frame::Tri(self.tri())
         } else {
             crate::fused::Frame::General(self.h, self.hinv)
+        }
+    }
+
+    /// [`Self::frame`] for the rgsafemath-core kernels, if they take it.
+    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    #[inline(always)]
+    pub(crate) fn wide_view(&self) -> Option<crate::fused::wide::View<'_>> {
+        use crate::fused::wide::View;
+        if crate::simd::select() != crate::simd::Path::Avx512 {
+            None
+        } else if self.ortho {
+            Some(View::Ortho(&self.widths))
+        } else if self.restricted {
+            None
+        } else {
+            Some(View::General(&self.h, &self.hinv))
         }
     }
 
