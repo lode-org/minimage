@@ -92,6 +92,10 @@ const CHECK: f64 = 32.0 * UNIT;
 /// Integers up to here are exact doubles.
 const EXACT: f64 = 9_007_199_254_740_992.0;
 
+/// A step that leaves more than this fraction of a squared length is
+/// rounding.
+pub(crate) const STEP: f64 = 1.0 - 1e-14;
+
 /// An excess in `|x|^2` below this fraction of it is a tie.
 const TIE: f64 = 1e-12;
 
@@ -170,20 +174,47 @@ fn norm(v: [f64; 3]) -> f64 {
 }
 
 /// A lattice vector by its coefficients, with its rounded value.
-#[derive(Clone, Copy, Debug, Default)]
-struct Row {
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Row {
     m: [f64; 3],
-    v: [f64; 3],
+    pub(crate) v: [f64; 3],
 }
 
 impl Row {
+    /// The caller's three vectors.
+    pub(crate) fn basis(h: &[[f64; 3]; 3]) -> [Row; 3] {
+        [0, 1, 2].map(|i| {
+            let mut m = [0.0; 3];
+            m[i] = 1.0;
+            Row { m, v: h[i] }
+        })
+    }
+
     /// `self + f other`, or `None` once a coefficient is not an exact
     /// double.
     fn plus(self, f: f64, other: Row, h: &[[f64; 3]; 3]) -> Option<Row> {
-        let m = add(self.m, scale(f, other.m));
-        let exact = |x: f64| x.abs() < EXACT;
-        if !(m.iter().all(|&x| exact(x)) && other.m.iter().all(|&x| exact(f * x))) {
-            return None;
+        self.plus_two([f, 0.0], [other, other], h)
+    }
+
+    /// `self + f[0] other[0] + f[1] other[1]`, or `None` once a
+    /// coefficient of the sum is not an exact double. The sum may be small
+    /// where one of the two terms is not.
+    pub(crate) fn plus_two(self, f: [f64; 2], other: [Row; 2], h: &[[f64; 3]; 3]) -> Option<Row> {
+        let mut m = [0.0; 3];
+        for (c, m) in m.iter_mut().enumerate() {
+            let [f, g] = f;
+            let [u, v] = other.map(|r| r.m[c]);
+            // The factors are integers, and the sum has to fit `i128`.
+            const ROOM: f64 = EXACT * EXACT;
+            let fits = |f: f64, u: f64| f.abs() < ROOM && (f * u).abs() < ROOM;
+            if !(fits(f, u) && fits(g, v)) {
+                return None;
+            }
+            let sum = self.m[c] as i128 + f as i128 * u as i128 + g as i128 * v as i128;
+            *m = sum as f64;
+            if !(m.abs() < EXACT) {
+                return None;
+            }
         }
         Some(Row {
             m,
@@ -201,7 +232,7 @@ impl Row {
 
 /// Size reduction: subtract rounded projections onto shorter vectors
 /// while that shortens them.
-fn shorten(h: &[[f64; 3]; 3], row: &mut [Row]) -> Option<()> {
+pub(crate) fn shorten(h: &[[f64; 3]; 3], row: &mut [Row]) -> Option<()> {
     // Every pass but the last at least shortens one vector; the bound is
     // far past what the exponent range allows for a planar pair.
     for _ in 0..4096 {
@@ -216,6 +247,12 @@ fn shorten(h: &[[f64; 3]; 3], row: &mut [Row]) -> Option<()> {
                 if q == 0.0 {
                     continue;
                 }
+                // A step that does not shorten the vector needs no exact
+                // coefficients.
+                let near = add(row[i].v, scale(-q, row[j].v));
+                if n2(near) >= STEP * n2(row[i].v) {
+                    continue;
+                }
                 let next = row[i].plus(-q, row[j], h)?;
                 if n2(next.v) < n2(row[i].v) {
                     row[i] = next;
@@ -228,6 +265,34 @@ fn shorten(h: &[[f64; 3]; 3], row: &mut [Row]) -> Option<()> {
         }
     }
     None
+}
+
+/// Bring the tilts of `b` along `a`, of `c` along the part of `b` normal
+/// to `a`, and of `c` along `a` within half an edge. Whether any vector
+/// moved, or `None` once a coefficient is not an exact double.
+pub(crate) fn shift_tilts(h: &[[f64; 3]; 3], row: &mut [Row; 3]) -> Option<bool> {
+    // A tilt of half an edge up to rounding stays where it is.
+    const HALF: f64 = 0.5 + 0.5e-12;
+    let count = |v: [f64; 3], edge: [f64; 3]| {
+        let t = dot(v, edge) / n2(edge);
+        if t.abs() <= HALF {
+            0.0
+        } else {
+            round_away(t)
+        }
+    };
+    let along_a = count(row[1].v, row[0].v);
+    if along_a != 0.0 {
+        row[1] = row[1].plus(-along_a, row[0], h)?;
+    }
+    let (a, b, c) = (row[0].v, row[1].v, row[2].v);
+    let normal = add(b, scale(-dot(b, a) / n2(a), a));
+    let q = count(c, normal);
+    let r = count(add(c, scale(-q, b)), a);
+    if q != 0.0 || r != 0.0 {
+        row[2] = row[2].plus_two([-q, -r], [row[1], row[0]], h)?;
+    }
+    Some(along_a != 0.0 || q != 0.0 || r != 0.0)
 }
 
 /// Delone steps on a superbasis until every pairwise product is at most
