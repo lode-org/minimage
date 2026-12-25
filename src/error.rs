@@ -43,6 +43,11 @@ pub enum Error {
         /// Shift-count cap.
         cap: i64,
     },
+    /// The rounding of the lattice vectors and of the positions leaves
+    /// more than one candidate for the nearest image, or leaves the
+    /// lattice itself uncertain. Only a strongly slanted cell or a
+    /// difference of hundreds of cells gives this.
+    UndecidedImage,
 }
 
 impl Eq for Error {}
@@ -75,6 +80,10 @@ impl fmt::Display for Error {
                 f,
                 "image count exceeds cap {cap} (extents {} {} {})",
                 extents[0], extents[1], extents[2]
+            ),
+            Error::UndecidedImage => write!(
+                f,
+                "the rounding of the cell and the positions leaves the nearest image undecided"
             ),
         }
     }

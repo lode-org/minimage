@@ -659,6 +659,65 @@ fn pbc_abi_refuses_bad_input_and_reports_it() {
     assert!((d2 - (0.25 + 0.25 + 1600.0)).abs() < 1e-9);
 }
 
+/// An undecided image is status 1 with a message and NaN, in each call.
+#[test]
+fn the_abi_refuses_an_undecided_image() {
+    let rows = [4.1, 0.3, 0.0, 4.1e7, 3.0e6 + 6.0, 0.0, 0.0, 0.0, 7.0];
+    let (p, near, half) = ([0.0; 3], [4.2, 0.4, 0.0], [0.0, 3.0, 0.0]);
+    let refused = |status: i32| {
+        assert_eq!(status, 1);
+        let message = unsafe { std::ffi::CStr::from_ptr(mi_last_error()) };
+        assert!(message.to_str().unwrap().contains("undecided"));
+    };
+    let mut raw = std::mem::MaybeUninit::<mi_cell>::zeroed();
+    assert_eq!(
+        unsafe {
+            minimage::minimage_cell_from_ase(rows.as_ptr(), std::ptr::null(), raw.as_mut_ptr())
+        },
+        0
+    );
+    let raw = unsafe { raw.assume_init() };
+    let (mut dr, mut d2) = ([0.0; 3], 0.0);
+    unsafe {
+        let call = minimage::minimage_displacement_euclidean;
+        refused(call(&raw, p.as_ptr(), half.as_ptr(), dr.as_mut_ptr()));
+        assert!(dr.iter().all(|x| x.is_nan()));
+        assert_eq!(call(&raw, p.as_ptr(), near.as_ptr(), dr.as_mut_ptr()), 0);
+        assert!((dr[0] - 0.1).abs() < 1e-6 && (dr[1] - 0.1).abs() < 1e-6);
+    }
+    let qs = [near, half];
+    let mut out = [0.0; 2];
+    unsafe {
+        refused(minimage::minimage_dist2_euclidean_many(
+            &raw,
+            p.as_ptr(),
+            qs.as_ptr().cast(),
+            2,
+            out.as_mut_ptr(),
+        ));
+    }
+    assert!((out[0] - 0.02).abs() < 1e-6 && out[1].is_nan(), "{out:?}");
+    for periodic in [[1, 1, 1], [1, 1, 0]] {
+        let (status, slab) = pbc_cell(&rows, periodic);
+        assert_eq!(status, 0);
+        unsafe {
+            refused(mi_displacement_euclidean_pbc(
+                &slab,
+                p.as_ptr(),
+                half.as_ptr(),
+                dr.as_mut_ptr(),
+            ));
+            refused(mi_dist2_euclidean_pbc(
+                &slab,
+                p.as_ptr(),
+                half.as_ptr(),
+                &mut d2,
+            ));
+        }
+        assert!(dr.iter().all(|x| x.is_nan()) && d2.is_nan());
+    }
+}
+
 #[test]
 fn filter_shifted_abi_reports_atom_index_out_of_bounds() {
     let raw = hex_raw();

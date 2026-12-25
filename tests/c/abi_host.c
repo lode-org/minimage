@@ -468,6 +468,19 @@ static void check_failures(void) {
     expect_ok(ops.lattice_wrap_diffs(lattice, NULL, 0, NULL));
     expect_ok(ops.lattice_nearest_pairs(lattice, NULL, NULL, 0, NULL));
     ops.lattice_free(lattice);
+
+    /* The second row is half of a vector that the rounding of b leaves
+     * uncertain. The first row is written all the same. */
+    const double sheared[9] = {4.1, 0.3, 0.0, 4.1e7, 3000006.0,
+                               0.0, 0.0, 0.0, 7.0};
+    const double diffs[6] = {4.2, 0.4, 0.0, 0.0, 3.0, 0.0};
+    expect_ok(ops.lattice_general(sheared, NULL, NULL, &lattice));
+    CHECK(ops.lattice_nearest_diffs(lattice, diffs, 2, rows) ==
+          MINIMAGE_STATUS_UNDECIDED);
+    CHECK(ops.last_error() != NULL);
+    CHECK(fabs(rows[0] - 0.1) < 1e-6 && fabs(rows[1] - 0.1) < 1e-6);
+    CHECK(isnan(rows[3]) && isnan(rows[4]) && isnan(rows[5]));
+    ops.lattice_free(lattice);
     ops.lattice_free(NULL);
     printf("failures: each cause has its own code\n");
 }

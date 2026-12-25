@@ -103,7 +103,7 @@
  * library has from `minimage_caps` and from the null members of
  * `minimage_ops`, not from this number.
  */
-#define MINIMAGE_ABI_MINOR 0
+#define MINIMAGE_ABI_MINOR 1
 
 /**
  * The cell is not a lattice: a zero, infinite, or NaN edge on a
@@ -156,6 +156,13 @@
  * wrote nothing a host may rely on.
  */
 #define MINIMAGE_STATUS_PANIC (0 - 5)
+
+/**
+ * The rounding of the lattice vectors and of the positions leaves the
+ * nearest image of at least one row undecided. Every row was written, and
+ * those rows are NaN. Added in ABI 1.1.
+ */
+#define MINIMAGE_STATUS_UNDECIDED 5
 
 /**
  * This library cannot do what was asked for this lattice. The matching
@@ -725,8 +732,11 @@ int minimage_displacement(const struct mi_cell *simbox,
  * Selling superbasis cached on the calling thread. A tie keeps the
  * engine vector.
  *
- * Returns `0` on success, or `1` on failure (null pointer or invalid
- * `simbox`; inspect `minimage_last_error()` on this thread).
+ * Returns `0` on success, or `1` on failure: a null pointer, an invalid
+ * `simbox`, or a nearest image that the rounding of the cell and the
+ * positions leaves undecided, in which case `dr` is NaN. That takes a
+ * strongly slanted cell or a difference of hundreds of cells.
+ * Inspect `minimage_last_error()` on this thread.
  *
  * # Safety
  *
@@ -741,7 +751,11 @@ int minimage_displacement_euclidean(const struct mi_cell *simbox,
  * Nearest-image displacement from `p` to `q` over the periodic axes of
  * `simbox` into `dr`, in cell length units. Open axes take no image.
  *
- * Returns `0` on success, or `1` on failure.
+ * Returns `0` on success, or `1` on failure: a null pointer, an invalid
+ * `simbox`, or a nearest image that the rounding of the cell and the
+ * positions leaves undecided, in which case `dr` is NaN. That takes a
+ * strongly slanted cell or a difference of hundreds of cells.
+ * Inspect `minimage_last_error()` on this thread.
  *
  * # Safety
  *
@@ -773,6 +787,11 @@ int minimage_dist2(const struct mi_cell *simbox,
  * candidates: [`minimage_displacement_euclidean`] per pair, bit for bit, with
  * one superbasis lookup per call and eight pairs per slicer pass.
  *
+ * Returns `1` when the rounding of the cell and the positions leaves the
+ * nearest image of some pair undecided, which takes a strongly slanted
+ * cell or a difference of hundreds of cells. Every other row is
+ * written, and the rows of those pairs are NaN.
+ *
  * # Safety
  *
  * `qs` is `n * 3` doubles. `out` is `n` doubles.
@@ -784,7 +803,8 @@ int minimage_dist2_euclidean_many(const struct mi_cell *simbox,
                                   double *out);
 
 /**
- * [`minimage_dist2_euclidean_many`] for paired rows.
+ * [`minimage_dist2_euclidean_many`] for paired rows, with the same
+ * return.
  *
  * # Safety
  *
@@ -803,6 +823,11 @@ int minimage_dist2_euclidean_pairs(const struct mi_cell *simbox,
  * in place. A pair whose stored image still lies in the Voronoi cell
  * skips the search; its distance equals the full search to rounding.
  *
+ * Returns as `minimage_dist2_euclidean_many` does, and `1` as well when a
+ * shift does not fit `int32_t`, which a far difference in a slanted cell
+ * can give. A
+ * pair without a shift to store keeps its row of `images`.
+ *
  * # Safety
  *
  * `ps` and `qs` are `n * 3` doubles, `images` is `n * 3` writable
@@ -819,7 +844,11 @@ int minimage_dist2_euclidean_pairs_warm(const struct mi_cell *simbox,
  * Squared length of `minimage_displacement_euclidean_pbc` into `out`,
  * in squared cell length units.
  *
- * Returns `0` on success, or `1` on failure.
+ * Returns `0` on success, or `1` on failure: a null pointer, an invalid
+ * `simbox`, or a nearest image that the rounding of the cell and the
+ * positions leaves undecided, in which case `out` is NaN. That takes a
+ * strongly slanted cell or a difference of hundreds of cells.
+ * Inspect `minimage_last_error()` on this thread.
  *
  * # Safety
  *
@@ -1171,9 +1200,14 @@ int32_t minimage_lattice_get_info(const struct minimage_lattice *lattice,
  * axis it is `minimage_displacement_euclidean_pbc`. On an exact tie it
  * keeps the engine wrap. `out` may be `diffs`.
  *
- * Returns `MINIMAGE_STATUS_OK`, or `MINIMAGE_STATUS_NULL_POINTER`,
+ * Returns `MINIMAGE_STATUS_OK`; `MINIMAGE_STATUS_UNDECIDED` when the
+ * rounding of the lattice vectors and of the positions leaves the nearest
+ * image of at least one row undecided; `MINIMAGE_STATUS_NULL_POINTER`,
  * `MINIMAGE_STATUS_BAD_COUNT`, or `MINIMAGE_STATUS_BAD_OVERLAP` for a
- * misuse. When `n` is zero the buffers are not read.
+ * misuse. With `MINIMAGE_STATUS_UNDECIDED` every row was written, and the
+ * undecided ones are NaN. It takes a longest vector of more than 1024
+ * widths, or a difference of hundreds of cells. When `n` is zero the
+ * buffers are not read.
  *
  * Threads: as `minimage_lattice_wrap_diffs`.
  *
