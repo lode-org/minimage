@@ -1362,7 +1362,10 @@ fn filter_shifted(
 }
 
 /// Mean position of each atom across the `beads` of a bead-major ring
-/// polymer wrapped into the primary cell.
+/// polymer, inside the primary cell.
+///
+/// Each bead counts at its image nearest to bead 0, for any cell shape.
+/// Raises `ValueError` where rounding leaves that image undecided.
 #[pyfunction]
 fn ring_centroid(
     py: Python<'_>,

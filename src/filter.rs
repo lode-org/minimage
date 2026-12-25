@@ -199,17 +199,19 @@ fn filter_runs(
 ///
 /// `xyz` is bead-major in the same length units as `cell`: bead `b`,
 /// atom `a` is `xyz[b * atoms + a]`, with `atoms = xyz.len() / beads`.
-/// Each bead is unwrapped onto bead 0 by the engine minimum image
-/// ([`Cell::fractional`] difference, wrapped into `[-1/2, 1/2)`), the
-/// fractions are averaged, and the mean is wrapped back into the
-/// primary cell (`[0, 1)` mapped via [`Cell::cartesian`]). A bead
-/// spread wider than half a box along one axis is not a single image;
-/// the average then follows whichever image the wrap picked.
+/// Each bead counts at its image nearest to bead 0
+/// ([`Cell::try_displacement_euclidean`]), for any cell shape. The mean
+/// then moves by whole lattice vectors into the primary cell, whose faces
+/// it can miss by rounding. A bead that is as near to bead 0 as to an image
+/// of bead 0 has no single image; the mean then follows the one the search
+/// picked.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Empty`] if `beads == 0`, `xyz` is empty, or
-/// `xyz.len()` is not a multiple of `beads`.
+/// - [`Error::Empty`] if `beads == 0`, `xyz` is empty, or `xyz.len()` is
+///   not a multiple of `beads`.
+/// - [`Error::UndecidedImage`] if the rounding of the cell and of the
+///   positions leaves the nearest image of a bead open.
 ///
 /// ```
 /// use minimage::{ring_centroid, Cell};
@@ -230,41 +232,18 @@ pub fn ring_centroid(cell: &Cell, beads: usize, xyz: &[[f64; 3]]) -> Result<Vec<
     let atoms = xyz.len() / beads;
     let mut out = Vec::with_capacity(atoms);
     let inv = 1.0 / beads as f64;
-    for a in 0..atoms {
-        let s0 = cell.fractional(xyz[a]);
-        let mut acc = [0.0; 3];
-        for b in 0..beads {
-            let s = cell.fractional(xyz[b * atoms + a]);
+    for (a, first) in xyz[..atoms].iter().enumerate() {
+        let mut sum = [0.0; 3];
+        for b in 1..beads {
+            let d = cell.try_displacement_euclidean(*first, xyz[b * atoms + a])?;
             for k in 0..3 {
-                let mut d = s[k] - s0[k];
-                if d > 0.5 {
-                    d -= 1.0;
-                } else if d < -0.5 {
-                    d += 1.0;
-                }
-                acc[k] += s0[k] + d;
+                sum[k] += d[k];
             }
         }
-        let mean = [
-            wrap01(acc[0] * inv),
-            wrap01(acc[1] * inv),
-            wrap01(acc[2] * inv),
-        ];
-        out.push(cell.cartesian(mean));
+        let mean = [0, 1, 2].map(|k| first[k] + sum[k] * inv);
+        out.push(cell.fold_position(mean));
     }
     Ok(out)
-}
-
-#[inline]
-fn wrap01(mut s: f64) -> f64 {
-    s -= crate::kernel::floor_fast(s);
-    if s < 0.0 {
-        s += 1.0;
-    }
-    if s >= 1.0 {
-        s = 0.0;
-    }
-    s
 }
 
 #[cfg(test)]

@@ -420,8 +420,8 @@ the CPU.
   =filter_shifted=. =Error::Empty= covers zero dimensions, zero beads,
   empty coordinates, or misaligned bead lengths in =ring_centroid=.
   =Error::UndecidedImage= covers a nearest image that the rounding of the
-  inputs leaves open, in =try_displacement_euclidean= and in the
-  Euclidean batches. Once constructed, the other
+  inputs leaves open, in =try_displacement_euclidean=, in the
+  Euclidean batches and in =ring_centroid=. Once constructed, the other
   per-pair methods on =Cell= and =PartialCell= return no error
   (=dist2_shifted_indexed= panics on an out-of-bounds index, and
   =displacement_euclidean= and =dist2_euclidean= give NaN for an
