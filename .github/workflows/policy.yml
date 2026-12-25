@@ -1,0 +1,17 @@
+name: policy
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    uses: stackhands/.github/.github/workflows/policy.yml@3b2949956541c2d5a44f82d1efe62d3e060440c5 # main
+    with:
+      beside: |
+        OmniPotentRPC/rgsafemath develop
