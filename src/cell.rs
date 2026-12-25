@@ -1060,8 +1060,8 @@ impl Cell {
     ///
     /// Returns [`Error::BadBox`] if rotating a general cell into the
     /// restricted frame fails (`|a| < 1e-18` or `|b_perp| < 1e-18`), the
-    /// reduced cell is singular, or a tilt is `2^53` edges or more, which
-    /// no double counts exactly.
+    /// reduced cell is singular, or a reduced edge needs `2^53` or more
+    /// copies of an edge, which no double counts exactly.
     ///
     /// ```
     /// use minimage::Cell;

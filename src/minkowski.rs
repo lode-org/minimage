@@ -11,7 +11,7 @@
 
 use crate::cell::Cell;
 use crate::kernel::{add, n2, scale};
-use crate::slant::{shorten, Row};
+use crate::slant::{shorten, Row, STEP};
 use crate::Error;
 
 /// Two lengths within this fraction of the longer one are equal, in any
@@ -124,7 +124,11 @@ fn reduce(h: &[[f64; 3]; 3]) -> Option<[Row; 3]> {
         shorten(h, &mut row)?;
         let mut best = row[2];
         for (i, j) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-            let t = row[2].plus(i, row[0], h)?.plus(j, row[1], h)?;
+            let near = add(row[2].v, add(scale(i, row[0].v), scale(j, row[1].v)));
+            if n2(near) >= STEP * n2(row[2].v) {
+                continue;
+            }
+            let t = row[2].plus_two([i, j], [row[0], row[1]], h)?;
             if n2(t.v) < n2(best.v) {
                 best = t;
             }
