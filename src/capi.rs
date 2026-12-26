@@ -162,14 +162,19 @@ fn status(result: Result<(), Error>) -> c_int {
     }
 }
 
-/// Store a nearest image at `dr`: the three components, or NaN and the
-/// error when it is undecided.
+/// Store a nearest image at `dr`. An undecided image keeps the candidate
+/// the search kept, or NaN when there is none, and the call still fails.
 ///
 /// # Safety
 ///
 /// `dr` is three writable doubles.
-unsafe fn store_nearest(dr: *mut f64, image: Result<[f64; 3], Error>) -> c_int {
-    let v = image.unwrap_or([f64::NAN; 3]);
+unsafe fn store_nearest(dr: *mut f64, image: ([f64; 3], bool)) -> c_int {
+    let (v, undecided) = image;
+    let image = if undecided {
+        Err(Error::UndecidedImage)
+    } else {
+        Ok(v)
+    };
     // SAFETY: the caller's contract.
     unsafe {
         *dr = v[0];
@@ -177,6 +182,20 @@ unsafe fn store_nearest(dr: *mut f64, image: Result<[f64; 3], Error>) -> c_int {
         *dr.add(2) = v[2];
     }
     status(image.map(|_| ()))
+}
+
+/// Write NaN into the three doubles at `dr`.
+///
+/// # Safety
+///
+/// `dr` is three writable doubles.
+unsafe fn store_nan3(dr: *mut f64) {
+    // SAFETY: the caller's contract.
+    unsafe {
+        *dr = f64::NAN;
+        *dr.add(1) = f64::NAN;
+        *dr.add(2) = f64::NAN;
+    }
 }
 
 /// Run `f` on the engine cell for `simbox`, built once per distinct
@@ -841,7 +860,7 @@ pub unsafe extern "C" fn minimage_displacement(
 ///
 /// Returns `0` on success, or `1` on failure: a null pointer, an invalid
 /// `simbox`, or a nearest image that the rounding of the cell and the
-/// positions leaves undecided, in which case `dr` is NaN. That takes a
+/// positions leaves undecided, in which case `dr` keeps the candidate. That takes a
 /// strongly slanted cell or a difference of hundreds of cells.
 /// Inspect `minimage_last_error()` on this thread.
 ///
@@ -866,10 +885,14 @@ pub unsafe extern "C" fn minimage_displacement_euclidean(
     if dr.is_null() {
         return fail_msg("null dr");
     }
-    match with_cell(simbox, |cell| cell.try_displacement_euclidean(p, q)) {
+    match with_cell(simbox, |cell| cell.euclidean_marked(p, q)) {
         // SAFETY: `dr` is three writable doubles.
         Ok(image) => unsafe { store_nearest(dr, image) },
-        Err(e) => e,
+        Err(e) => {
+            // SAFETY: `dr` is three writable doubles.
+            unsafe { store_nan3(dr) };
+            e
+        }
     }
 }
 
@@ -1040,8 +1063,8 @@ pub unsafe extern "C" fn minimage_dist2_pairs(
 ///
 /// Returns `1` when the rounding of the cell and the positions leaves the
 /// nearest image of some pair undecided, which takes a strongly slanted
-/// cell or a difference of hundreds of cells. Every other row is
-/// written, and the rows of those pairs are NaN.
+/// cell or a difference of hundreds of cells. Every row is
+/// written, and the rows of those pairs keep their candidates.
 ///
 /// # Safety
 ///
@@ -1787,7 +1810,7 @@ pub unsafe extern "C" fn minimage_pbc_cell_from_ase(
 ///
 /// Returns `0` on success, or `1` on failure: a null pointer, an invalid
 /// `simbox`, or a nearest image that the rounding of the cell and the
-/// positions leaves undecided, in which case `dr` is NaN. That takes a
+/// positions leaves undecided, in which case `dr` keeps the candidate. That takes a
 /// strongly slanted cell or a difference of hundreds of cells.
 /// Inspect `minimage_last_error()` on this thread.
 ///
@@ -1812,10 +1835,14 @@ pub unsafe extern "C" fn minimage_displacement_euclidean_pbc(
     if dr.is_null() {
         return fail_msg("null dr");
     }
-    match with_partial(simbox, |cell| cell.try_displacement_euclidean(p, q)) {
+    match with_partial(simbox, |cell| cell.euclidean_marked(p, q)) {
         // SAFETY: `dr` is three writable doubles.
         Ok(image) => unsafe { store_nearest(dr, image) },
-        Err(e) => e,
+        Err(e) => {
+            // SAFETY: `dr` is three writable doubles.
+            unsafe { store_nan3(dr) };
+            e
+        }
     }
 }
 
@@ -1824,7 +1851,7 @@ pub unsafe extern "C" fn minimage_displacement_euclidean_pbc(
 ///
 /// Returns `0` on success, or `1` on failure: a null pointer, an invalid
 /// `simbox`, or a nearest image that the rounding of the cell and the
-/// positions leaves undecided, in which case `out` is NaN. That takes a
+/// positions leaves undecided, in which case `out` keeps the candidate. That takes a
 /// strongly slanted cell or a difference of hundreds of cells.
 /// Inspect `minimage_last_error()` on this thread.
 ///
@@ -1850,13 +1877,17 @@ pub unsafe extern "C" fn minimage_dist2_euclidean_pbc(
     if out.is_null() {
         return fail_msg("null out");
     }
-    match with_partial(simbox, |cell| cell.try_displacement_euclidean(p, q)) {
-        Ok(image) => {
+    match with_partial(simbox, |cell| cell.euclidean_marked(p, q)) {
+        Ok((image, undecided)) => {
             // SAFETY: `out` is one writable double.
             unsafe {
-                *out = image.map_or(f64::NAN, crate::kernel::n2);
+                *out = crate::kernel::n2(image);
             }
-            status(image.map(|_| ()))
+            if undecided {
+                fail(Error::UndecidedImage)
+            } else {
+                0
+            }
         }
         Err(e) => e,
     }
@@ -1950,8 +1981,8 @@ pub unsafe extern "C" fn minimage_filter_shifted(
 /// nearest to bead 0, for any cell shape, and `out` receives `atoms`
 /// positions inside the primary cell. Returns `0` on success, or `1` on
 /// failure (`beads == 0`, `atoms == 0`, null pointer, integer overflow in
-/// `beads * atoms`, invalid `simbox`, or a nearest image that the rounding
-/// of the cell and of the positions leaves undecided). `out` is written on
+/// `beads * atoms`, invalid `simbox`, or a nearest image with no finite
+/// candidate). An undecided image keeps its candidate. `out` is written on
 /// success only.
 ///
 /// # Safety

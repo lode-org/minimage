@@ -137,6 +137,15 @@ const _: fn() = || {
 /// `kernel`, and drop it only after this function returns.
 /// `detach` reacquires the GIL before returning, including when `kernel`
 /// panics, so that deleter runs with the GIL held.
+/// An undecided nearest image whose rows were written is not a failure
+/// for the Python batches.
+fn kept_undecided(result: Result<(), minimage::Error>) -> Result<(), minimage::Error> {
+    match result {
+        Err(minimage::Error::UndecidedImage) => Ok(()),
+        other => other,
+    }
+}
+
 fn without_gil<T, F>(py: Python<'_>, kernel: F) -> PyResult<T>
 where
     F: Send + FnOnce() -> Result<T, minimage::Error>,
@@ -340,9 +349,9 @@ impl PyPartialCell {
         p: &Bound<'_, PyAny>,
         q: &Bound<'_, PyAny>,
     ) -> PyResult<[f64; 3]> {
-        self.inner
-            .try_displacement_euclidean(triple(p, "p")?, triple(q, "q")?)
-            .map_err(map_err)
+        Ok(self
+            .inner
+            .displacement_euclidean(triple(p, "p")?, triple(q, "q")?))
     }
 
     /// Squared nearest-image distance between `p` and `q` over the periodic axes.
@@ -856,9 +865,8 @@ impl PyCell {
     }
 
     /// Euclidean nearest-image squared distances from `p` to each row of
-    /// `qs`, one superbasis lookup per call. Raises `ValueError` if the
-    /// nearest image of some pair is undecided, as `displacement_euclidean`
-    /// does.
+    /// `qs`, one superbasis lookup per call. An undecided pair keeps the
+    /// candidate the search kept, as `displacement_euclidean` does.
     fn dist2_euclidean_many(
         &self,
         py: Python<'_>,
@@ -870,14 +878,18 @@ impl PyCell {
         if let Some(b) = dlpack::borrow(qs)? {
             let rows = b.rows_f64("qs")?;
             let mut out = vec![0.0; rows.len()];
-            without_gil(py, || dist2_euclidean_many(&cell, p, &rows, &mut out))?;
+            without_gil(py, || {
+                kept_undecided(dist2_euclidean_many(&cell, p, &rows, &mut out))
+            })?;
             drop(rows);
             drop(b);
             return out_f64(py, out);
         }
         let packed = triples(qs, "qs")?;
         let mut out = vec![0.0; packed.len()];
-        without_gil(py, || dist2_euclidean_many(&cell, p, &packed, &mut out))?;
+        without_gil(py, || {
+            kept_undecided(dist2_euclidean_many(&cell, p, &packed, &mut out))
+        })?;
         out.into_py_any(py)
     }
 
@@ -902,7 +914,9 @@ impl PyCell {
         };
         let mut out = vec![0.0; rp.len()];
         let cell = self.inner;
-        without_gil(py, || dist2_euclidean_pairs(&cell, &rp, &rq, &mut out))?;
+        without_gil(py, || {
+            kept_undecided(dist2_euclidean_pairs(&cell, &rp, &rq, &mut out))
+        })?;
         drop(rp);
         drop(rq);
         drop(bp);
@@ -964,7 +978,13 @@ impl PyCell {
         let mut out = vec![0.0; rp.len()];
         let cell = self.inner;
         without_gil(py, || {
-            dist2_euclidean_pairs_warm(&cell, &rp, &rq, &mut shifts, &mut out)
+            kept_undecided(dist2_euclidean_pairs_warm(
+                &cell,
+                &rp,
+                &rq,
+                &mut shifts,
+                &mut out,
+            ))
         })?;
         drop(rp);
         drop(rq);
@@ -1194,18 +1214,17 @@ impl PyCell {
 
     /// Euclidean nearest-image displacement from `p` to `q` in cell length
     /// units (Smith test, else the Selling superbasis slicer; ties keep the
-    /// engine vector). Raises `ValueError` if `p` or `q` lacks length 3, and
-    /// if the rounding of the cell and of the positions leaves the nearest
-    /// image undecided, which takes a strongly slanted cell or a difference
-    /// of hundreds of cells.
+    /// engine vector). Raises `ValueError` if `p` or `q` lacks length 3.
+    /// When the rounding of the cell and of the positions leaves the nearest
+    /// image undecided, the result is the candidate the search kept.
     fn displacement_euclidean(
         &self,
         p: &Bound<'_, PyAny>,
         q: &Bound<'_, PyAny>,
     ) -> PyResult<[f64; 3]> {
-        self.inner
-            .try_displacement_euclidean(triple(p, "p")?, triple(q, "q")?)
-            .map_err(map_err)
+        Ok(self
+            .inner
+            .displacement_euclidean(triple(p, "p")?, triple(q, "q")?))
     }
 
     /// Squared Euclidean nearest-image distance between `p` and `q`, in
@@ -1365,7 +1384,7 @@ fn filter_shifted(
 /// polymer, inside the primary cell.
 ///
 /// Each bead counts at its image nearest to bead 0, for any cell shape.
-/// Raises `ValueError` where rounding leaves that image undecided.
+/// An undecided image keeps the candidate the search kept.
 #[pyfunction]
 fn ring_centroid(
     py: Python<'_>,

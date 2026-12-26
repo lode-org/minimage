@@ -415,8 +415,8 @@ fn slanted_answers_hold_for_all_inputs_that_round_alike() {
     assert!(answers > 3000, "{answers}");
 }
 
-/// The batches return the per-pair bits, NaN and an error where the pair
-/// is refused, and shifts that name the image.
+/// The batches return the per-pair bits, an error where the pair
+/// is undecided, and shifts that name the image.
 #[test]
 fn batches_match_the_pair_calls_on_slanted_cells() {
     let mut rng = Rng(0x6a09_e667_f3bc_c909);
@@ -442,11 +442,17 @@ fn batches_match_the_pair_calls_on_slanted_cells() {
                     .find_map(|r| r.as_ref().err().copied())
                     .map_or(Ok(()), Err)
             };
-            let same = |out: &[f64], rows: &[Result<[f64; 3], Error>]| {
+            let plain: Vec<f64> = p
+                .iter()
+                .zip(&q)
+                .map(|(p, q)| cell.dist2_euclidean(*p, *q))
+                .collect();
+            let same = |out: &[f64], rows: &[f64]| {
                 for (got, want) in out.iter().zip(rows) {
-                    match want {
-                        Ok(x) if !n2(*x).is_nan() => assert_eq!(got.to_bits(), n2(*x).to_bits()),
-                        _ => assert!(got.is_nan()),
+                    if want.is_nan() {
+                        assert!(got.is_nan());
+                    } else {
+                        assert_eq!(got.to_bits(), want.to_bits());
                     }
                 }
             };
@@ -457,7 +463,7 @@ fn batches_match_the_pair_calls_on_slanted_cells() {
                 dist2_euclidean_pairs(&cell, &p, &q, &mut out),
                 status(&want)
             );
-            same(&out, &want);
+            same(&out, &plain);
 
             let many: Vec<_> = q
                 .iter()
@@ -467,7 +473,8 @@ fn batches_match_the_pair_calls_on_slanted_cells() {
                 dist2_euclidean_many(&cell, p[0], &q, &mut out),
                 status(&many)
             );
-            same(&out, &many);
+            let plain_many: Vec<f64> = q.iter().map(|q| cell.dist2_euclidean(p[0], *q)).collect();
+            same(&out, &plain_many);
 
             let mut images = vec![[0; 3]; n];
             for _ in 0..2 {
@@ -477,12 +484,11 @@ fn batches_match_the_pair_calls_on_slanted_cells() {
                 } else {
                     assert_eq!(warm, status(&want));
                 }
-                for (k, (got, want)) in out.iter().zip(&want).enumerate() {
-                    match want {
-                        Ok(x) if !n2(*x).is_nan() => {
-                            assert!((got - n2(*x)).abs() <= 1e-9 * (1.0 + n2(*x)), "{k}")
-                        }
-                        _ => assert!(got.is_nan()),
+                for (k, (got, want)) in out.iter().zip(&plain).enumerate() {
+                    if want.is_nan() {
+                        assert!(got.is_nan(), "{k}")
+                    } else {
+                        assert!((got - want).abs() <= 1e-9 * (1.0 + want), "{k}")
                     }
                 }
             }
@@ -516,4 +522,32 @@ fn the_length_unit_does_not_choose_the_image() {
             }
         }
     }
+}
+
+/// An undecided nearest image keeps the candidate the search kept, and
+/// the certificate call still reports that it is undecided.
+#[test]
+fn an_undecided_image_keeps_its_candidate() {
+    let cell = Cell::from_vectors(
+        [4.1, 0.3, 0.0],
+        [4.1e7, 3.0e6 + 6.0, 0.0],
+        [0.0, 0.0, 7.0],
+        [0.0; 3],
+    )
+    .unwrap();
+    let half = [0.0, 3.0, 0.0];
+    let dr = cell.displacement_euclidean([0.0; 3], half);
+    assert!(dr.iter().all(|x| x.is_finite()), "{dr:?}");
+    let d2 = cell.dist2_euclidean([0.0; 3], half);
+    assert!((d2 - 9.0).abs() < 1e-6, "{d2}");
+    assert_eq!(
+        cell.try_displacement_euclidean([0.0; 3], half),
+        Err(Error::UndecidedImage)
+    );
+    let mut out = [0.0; 1];
+    assert_eq!(
+        dist2_euclidean_many(&cell, [0.0; 3], &[half], &mut out),
+        Err(Error::UndecidedImage)
+    );
+    assert_eq!(out[0].to_bits(), d2.to_bits());
 }

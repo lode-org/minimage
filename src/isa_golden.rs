@@ -513,9 +513,9 @@ fn load_frozen(path: &str) -> BTreeMap<String, String> {
 /// here. Their main hashes are the `*_main` lines.
 ///
 /// The Euclidean hashes of both batches differ too: rows about
-/// a thousand widths apart take the certified search, and the ones it refuses
-/// are NaN. The `near` batch holds no such row and hashes as on main
-/// `d702451`.
+/// a thousand widths apart take the certified search, and an undecided row
+/// keeps its candidate. The `near` batch holds no such row and hashes as on
+/// main `d702451`.
 #[test]
 #[cfg(target_arch = "x86_64")]
 fn every_path_matches_main_ce6dfb1_on_golden_and_far_images() {

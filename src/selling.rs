@@ -261,10 +261,16 @@ fn finish(v: [[f64; 3]; 4]) -> Obtuse {
 
 /// Cartesian `y - v`, `v` a closest lattice point.
 pub(crate) fn closest_displacement(s: &Obtuse, y: [f64; 3]) -> [f64; 3] {
+    closest_displacement_marked(s, y).0
+}
+
+/// [`closest_displacement`], and whether the slant search left it undecided.
+pub(crate) fn closest_displacement_marked(s: &Obtuse, y: [f64; 3]) -> ([f64; 3], bool) {
     if s.ok {
-        slice(s, y)
+        (slice(s, y), false)
     } else {
-        crate::slant::nearest(&[s.v[0], s.v[1], s.v[2]], 3, [0.0; 3], y).x
+        let image = crate::slant::nearest(&[s.v[0], s.v[1], s.v[2]], 3, [0.0; 3], y);
+        (image.x, crate::slant::undecided([0.0; 3], y, &image))
     }
 }
 
@@ -330,6 +336,15 @@ pub(crate) fn closest_for(h: [[f64; 3]; 3], y: [f64; 3], wrapped: [f64; 3]) -> [
     with_basis(h, |b| b.closest(y, wrapped))
 }
 
+/// [`closest_for`], and whether the slant search left it undecided.
+pub(crate) fn closest_for_marked(
+    h: [[f64; 3]; 3],
+    y: [f64; 3],
+    wrapped: [f64; 3],
+) -> ([f64; 3], bool) {
+    with_basis(h, |b| b.closest_marked(y, wrapped))
+}
+
 /// `f` on the cached superbasis of `h`, built on a miss. `f` runs while
 /// the cache is borrowed and must not query it again.
 pub(crate) fn with_basis<R>(h: [[f64; 3]; 3], f: impl FnOnce(&CachedBasis) -> R) -> R {
@@ -376,6 +391,15 @@ impl CachedBasis {
             descend(&self.s, wrapped)
         } else {
             closest_displacement(&self.s, y)
+        }
+    }
+
+    /// [`Self::closest`], and whether the slant search left it undecided.
+    pub(crate) fn closest_marked(&self, y: [f64; 3], wrapped: [f64; 3]) -> ([f64; 3], bool) {
+        if self.engine_start && self.s.ok {
+            (descend(&self.s, wrapped), false)
+        } else {
+            closest_displacement_marked(&self.s, y)
         }
     }
 

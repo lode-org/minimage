@@ -109,7 +109,7 @@ impl Lattice {
         };
         if status != MINIMAGE_STATUS_OK {
             assert!(
-                out.iter().flatten().all(|v| v.is_nan()),
+                status == MINIMAGE_STATUS_UNDECIDED || out.iter().flatten().all(|v| v.is_nan()),
                 "a failed call writes nothing"
             );
             return Err(status);
@@ -803,7 +803,8 @@ fn an_undecided_image_has_its_own_code() {
         assert!(last_error().unwrap().contains("undecided"));
         let last = if periodic[2] { -1.0 } else { 6.0 };
         assert!((out[0][0] - 0.1).abs() < 1e-6 && (out[0][1] - 0.1).abs() < 1e-6);
-        assert!(out[1].iter().all(|x| x.is_nan()));
+        assert!(out[1].iter().all(|x| x.is_finite()));
+        assert!((norm2(out[1]) - 9.0).abs() < 1e-6, "{:?}", out[1]);
         assert!((out[2][2] - last).abs() < 1e-12);
 
         let mut pairs = zeros;
@@ -818,7 +819,7 @@ fn an_undecided_image_has_its_own_code() {
         };
         assert_eq!(status, MINIMAGE_STATUS_UNDECIDED);
         for (a, b) in out.iter().zip(&pairs) {
-            assert!(a[0].is_nan() && b[0].is_nan() || a == b);
+            assert!(a == b);
         }
         assert!(lattice.nearest_diffs(&[diffs[0], diffs[2]]).is_ok());
         assert_eq!(last_error(), None);
