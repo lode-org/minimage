@@ -26,6 +26,9 @@ The Euclidean batches and the C ABI report an undecided nearest image as an erro
 
 ### Fixed
 
+The Pages workflow gives `pages: write` and `id-token: write` to the deploy job alone.
+The build job keeps read access.
+
 The C ABI export test lists defined symbols with Apple `nm -gU` on macOS.
 Other hosts keep `nm -g --defined-only`.
 
