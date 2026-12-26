@@ -691,6 +691,9 @@ struct Fold {
     /// quotient: below one exactly when the component is below the edge,
     /// which a product with the rounded reciprocal can miss.
     edge: [f64; 3],
+    /// The axes with a quotient. Their faces are flat in the coordinate
+    /// of the axis.
+    straight: [bool; 3],
 }
 
 impl Fold {
@@ -710,11 +713,13 @@ impl Fold {
             }
         }
         let mut edge = [1.0; 3];
+        let mut straight = [false; 3];
         for i in 0..3 {
             if periodic[i] && (0..3).all(|k| k == i || dual[i][k] == 0.0) {
                 dual[i] = [0.0; 3];
                 dual[i][i] = 1.0;
                 edge[i] = rows[i][i];
+                straight[i] = true;
             }
         }
         Self {
@@ -722,6 +727,7 @@ impl Fold {
             dual,
             origin,
             edge,
+            straight,
         }
     }
 
@@ -764,24 +770,37 @@ impl Fold {
         // A fraction just below one can round to one, which takes a point
         // inside out through the lower face. Count again from the start,
         // so that it comes back with its own bits.
-        if landed.iter().any(|s| *s < 0.0) {
-            for (count, s) in counts.iter_mut().zip(landed) {
-                if s < 0.0 {
+        let below = landed.map(|s| s < 0.0);
+        if below.contains(&true) {
+            for (count, below) in counts.iter_mut().zip(below) {
+                if below {
                     *count -= 1.0;
                 }
             }
-            if counts == [0.0; 3] {
-                return start;
-            }
-            r = self.less(start, counts);
+            r = if counts == [0.0; 3] {
+                start
+            } else {
+                self.less(start, counts)
+            };
             landed = self.fractions(r);
-        }
-        if inside(&landed) {
-            return r;
         }
         // The subtraction rounds, so a point a rounding error below the
         // lower face lands on the upper one. Take that one step back.
-        self.less(r, landed.map(|s| if s >= 1.0 { 1.0 } else { 0.0 }))
+        let over = [0, 1, 2].map(|i| landed[i] >= 1.0 && !below[i]);
+        if over.contains(&true) {
+            r = self.less(r, over.map(|over| if over { 1.0 } else { 0.0 }));
+            landed = self.fractions(r);
+        }
+        // Away from a zero origin the point beside a face can have no image
+        // whose rounded fraction is in range: one is below the lower face
+        // and the next one on the upper. It is on the face to within
+        // rounding, so it goes to the lower one.
+        for i in 0..3 {
+            if self.straight[i] && (landed[i] < 0.0 || landed[i] >= 1.0) {
+                r[i] = self.origin[i];
+            }
+        }
+        r
     }
 }
 
@@ -1360,6 +1379,10 @@ pub unsafe extern "C" fn minimage_lattice_nearest_pairs(
 /// from the origin, is in `[0, 1)` to within rounding. A point already
 /// inside is returned bit for bit, and the coordinate along an open axis
 /// is never changed. `out` may be `points`.
+///
+/// Where a face is perpendicular to its axis, as every face of a box is,
+/// the range holds exactly for `(x - origin) / edge` in double precision.
+/// A point within rounding of such a face goes to the lower one.
 ///
 /// The vectors are those that the lattice was built with. With the edge
 /// `-L` along x, from an origin at zero, a wrapped point has x in

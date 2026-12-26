@@ -1303,6 +1303,10 @@ int32_t minimage_lattice_wrap_pairs(const struct minimage_lattice *lattice,
  * inside is returned bit for bit, and the coordinate along an open axis
  * is never changed. `out` may be `points`.
  *
+ * Where a face is perpendicular to its axis, as every face of a box is,
+ * the range holds exactly for `(x - origin) / edge` in double precision.
+ * A point within rounding of such a face goes to the lower one.
+ *
  * The vectors are those that the lattice was built with. With the edge
  * `-L` along x, from an origin at zero, a wrapped point has x in
  * `(-L, 0]`, although `minimage_lattice_info` shows the edge as `L`.
