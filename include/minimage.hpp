@@ -75,6 +75,10 @@ inline void check_kept(int status, const char *what) {
 /// `H`) and dump-cell `origin`, all in consistent Cartesian length
 /// units. Origin defaults to `{0.0, 0.0, 0.0}` on constructors that omit
 /// it.
+///
+/// A constructor that takes vectors, rows, or dump bounds keeps them as
+/// given, also a negative edge of a box. Every integer shift and every
+/// fraction counts along `a`, `b`, and `c` as they stand here.
 struct Cell {
   /// Lattice vector `a` (first column of `H`).
   std::array<double, 3> a{};

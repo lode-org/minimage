@@ -344,11 +344,15 @@ An edge =-L= spans the lattice the edge =+L= spans, so an orthorhombic
 cell stores each lattice vector with a positive diagonal entry:
 =Cell::ortho(-15, 10, 10)= is =Cell::ortho(15, 10, 10)=. The wrap, the
 fold into fractional coordinates, and a lattice shift all count in
-those stored vectors, and the integer shifts of =filter_shifted= and
-=pairs_within_images= count them too. Read the vectors back from the
-cell (=Cell::a=, =b=, =c=, or the =mi_cell= a =minimage_cell_from_*=
-call wrote) before applying an integer shift; a hand-filled =mi_cell=
-with a negative diagonal edge is read as the positive one. A sheared
+those stored vectors, and in Rust the integer shifts of
+=filter_shifted= and =pairs_within_images= count them too. Read the
+vectors back from the cell (=Cell::a=, =b=, =c=) before applying an
+integer shift. A C or C++ caller sees only its own =mi_cell=, so there
+every integer shift and every fixed-point fraction counts along the
+vectors in that struct: along =-L= when the edge in it is =-L=.
+=minimage_cell_from_vectors=, =_ase=, =_con=, =_vesin=, =_lammps=, and
+=_lammps_bounds= write the vectors they were given, so a shift counts
+along the caller's own rows. A sheared
 cell keeps the vectors it was given, whatever their signs or
 handedness, because its wrap goes through =H= and its inverse and has
 no separate width to disagree with. A zero, infinite, or NaN edge on a
