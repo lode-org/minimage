@@ -241,6 +241,21 @@ impl Turned {
         v
     }
 
+    /// Fixed-point fractions `s` along the stored edges, in place as `1 - s`
+    /// along the caller's on each turned axis.
+    fn fractions(self, rows: &mut [[u64; 3]]) {
+        if !self.any() {
+            return;
+        }
+        for row in rows {
+            for (x, turned) in row.iter_mut().zip(self.0) {
+                if turned {
+                    *x = x.wrapping_neg();
+                }
+            }
+        }
+    }
+
     /// `pair` with its shift counted along the caller's vectors. In a half
     /// list a self-image outside the positive half-space of those shifts
     /// is replaced by its opposite.
@@ -1288,16 +1303,7 @@ pub unsafe extern "C" fn minimage_fixed_many(
     match with_cell(simbox, |cell| {
         crate::fixed::fixed_many(&cell.fold(), rs, out);
         // SAFETY: `with_cell` read `simbox` to build `cell`.
-        let turned = unsafe { Turned::of(simbox, cell) };
-        if turned.any() {
-            for row in out {
-                for (x, turned) in row.iter_mut().zip(turned.0) {
-                    if turned {
-                        *x = x.wrapping_neg();
-                    }
-                }
-            }
-        }
+        unsafe { Turned::of(simbox, cell) }.fractions(out);
     }) {
         Ok(()) => 0,
         Err(e) => e,
@@ -1459,18 +1465,9 @@ pub unsafe extern "C" fn minimage_fixed32_many(
         unsafe { slice::from_raw_parts_mut(out as *mut [u32; 3], n) }
     };
     match with_cell(simbox, |cell| {
-        crate::fixed32::fixed32_many(&cell.fold(), rs, out);
         // SAFETY: `with_cell` read `simbox` to build `cell`.
         let turned = unsafe { Turned::of(simbox, cell) };
-        if turned.any() {
-            for row in out {
-                for (x, turned) in row.iter_mut().zip(turned.0) {
-                    if turned {
-                        *x = x.wrapping_neg();
-                    }
-                }
-            }
-        }
+        crate::fixed32::fixed32_many_after(&cell.fold(), rs, out, |wide| turned.fractions(wide));
     }) {
         Ok(()) => 0,
         Err(e) => e,

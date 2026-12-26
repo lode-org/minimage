@@ -375,6 +375,35 @@ fn fixed_fractions_count_along_the_callers_vectors() {
 }
 
 #[test]
+fn short_fractions_are_the_rounded_wide_ones() {
+    // 2^-33 of an edge of 8 is halfway between two 32-bit fractions.
+    let half_step = 2f64.powi(-30);
+    let mut rs: Vec<[f64; 3]> = (0..600)
+        .map(|k| ORIGIN.map(|o| o + f64::from(2 * k + 1) * half_step))
+        .collect();
+    rs.extend(ATOMS);
+    let n = rs.len();
+    for signs in 0..8 {
+        let edge = |k: usize| if signs >> k & 1 == 1 { -8.0 } else { 8.0 };
+        let cell = raw([
+            [edge(0), 0.0, 0.0],
+            [0.0, edge(1), 0.0],
+            [0.0, 0.0, edge(2)],
+        ]);
+        let (mut wide, mut short) = (vec![[0u64; 3]; n], vec![[0u32; 3]; n]);
+        unsafe {
+            let xyz = rs.as_ptr().cast();
+            minimage_fixed_many(&cell, xyz, n, wide.as_mut_ptr().cast());
+            minimage_fixed32_many(&cell, xyz, n, short.as_mut_ptr().cast());
+        }
+        for (w, s) in wide.iter().zip(&short) {
+            let rounded = w.map(|x| (x.wrapping_add(1 << 31) >> 32) as u32);
+            assert_eq!(*s, rounded, "signs {signs:03b}, wide {w:?}");
+        }
+    }
+}
+
+#[test]
 fn a_cell_from_vectors_shows_the_edge_its_shifts_count() {
     let h = [[-10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]];
     let mut cell = raw(h);
