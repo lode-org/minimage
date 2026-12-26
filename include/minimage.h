@@ -160,7 +160,7 @@
 /**
  * The rounding of the lattice vectors and of the positions leaves the
  * nearest image of at least one row undecided. Every row was written, and
- * those rows are NaN. Added in ABI 1.1.
+ * an undecided row keeps its candidate. Added in ABI 1.1.
  */
 #define MINIMAGE_STATUS_UNDECIDED 5
 
@@ -736,7 +736,7 @@ int minimage_displacement(const struct mi_cell *simbox,
  *
  * Returns `0` on success, or `1` on failure: a null pointer, an invalid
  * `simbox`, or a nearest image that the rounding of the cell and the
- * positions leaves undecided, in which case `dr` is NaN. That takes a
+ * positions leaves undecided, in which case `dr` keeps the candidate. That takes a
  * strongly slanted cell or a difference of hundreds of cells.
  * Inspect `minimage_last_error()` on this thread.
  *
@@ -755,7 +755,7 @@ int minimage_displacement_euclidean(const struct mi_cell *simbox,
  *
  * Returns `0` on success, or `1` on failure: a null pointer, an invalid
  * `simbox`, or a nearest image that the rounding of the cell and the
- * positions leaves undecided, in which case `dr` is NaN. That takes a
+ * positions leaves undecided, in which case `dr` keeps the candidate. That takes a
  * strongly slanted cell or a difference of hundreds of cells.
  * Inspect `minimage_last_error()` on this thread.
  *
@@ -791,8 +791,8 @@ int minimage_dist2(const struct mi_cell *simbox,
  *
  * Returns `1` when the rounding of the cell and the positions leaves the
  * nearest image of some pair undecided, which takes a strongly slanted
- * cell or a difference of hundreds of cells. Every other row is
- * written, and the rows of those pairs are NaN.
+ * cell or a difference of hundreds of cells. Every row is
+ * written, and the rows of those pairs keep their candidates.
  *
  * # Safety
  *
@@ -848,7 +848,7 @@ int minimage_dist2_euclidean_pairs_warm(const struct mi_cell *simbox,
  *
  * Returns `0` on success, or `1` on failure: a null pointer, an invalid
  * `simbox`, or a nearest image that the rounding of the cell and the
- * positions leaves undecided, in which case `out` is NaN. That takes a
+ * positions leaves undecided, in which case `out` keeps the candidate. That takes a
  * strongly slanted cell or a difference of hundreds of cells.
  * Inspect `minimage_last_error()` on this thread.
  *
@@ -1209,7 +1209,7 @@ int32_t minimage_lattice_get_info(const struct minimage_lattice *lattice,
  * image of at least one row undecided; `MINIMAGE_STATUS_NULL_POINTER`,
  * `MINIMAGE_STATUS_BAD_COUNT`, or `MINIMAGE_STATUS_BAD_OVERLAP` for a
  * misuse. With `MINIMAGE_STATUS_UNDECIDED` every row was written, and the
- * undecided ones are NaN. It takes a longest vector of more than 1024
+ * undecided ones keep their candidates. It takes a longest vector of more than 1024
  * widths, or a difference of hundreds of cells. When `n` is zero the
  * buffers are not read.
  *
@@ -1529,8 +1529,8 @@ int minimage_reduce_pairs(const int *pairs, size_t n, int *out, size_t *out_n);
  * nearest to bead 0, for any cell shape, and `out` receives `atoms`
  * positions inside the primary cell. Returns `0` on success, or `1` on
  * failure (`beads == 0`, `atoms == 0`, null pointer, integer overflow in
- * `beads * atoms`, invalid `simbox`, or a nearest image that the rounding
- * of the cell and of the positions leaves undecided). `out` is written on
+ * `beads * atoms`, invalid `simbox`, or a nearest image with no finite
+ * candidate). An undecided image keeps its candidate. `out` is written on
  * success only.
  *
  * # Safety

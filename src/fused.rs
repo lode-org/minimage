@@ -135,24 +135,27 @@ pub(crate) struct Euclid<'a> {
     pub(crate) basis: &'a CachedBasis,
 }
 
-/// [`crate::Cell::displacement_euclidean`] of one pair.
+/// [`crate::Cell::displacement_euclidean`] of one pair, and whether
+/// the nearest image is undecided.
 #[inline(always)]
-fn euclid_vec(e: &Euclid, p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
+fn euclid_marked(e: &Euclid, p: [f64; 3], q: [f64; 3]) -> ([f64; 3], bool) {
     let dp = sub(q, p);
     let frac = e.frame.wrap(dp);
     let f2 = n2(frac);
     let far = e.reach.is_far(dp);
     if (f2 < e.reach.smith2) & !far {
-        return frac;
+        return (frac, false);
     }
     if far {
-        return slant::nearest(&e.h, 3, p, q).x;
+        let image = slant::nearest(&e.h, 3, p, q);
+        return (image.x, slant::undecided(p, q, &image));
     }
-    let euc = e.basis.closest(dp, frac);
+    let (euc, open) = e.basis.closest_marked(dp, frac);
+    let open = open && p.iter().chain(&q).all(|v| v.is_finite());
     if shorter(n2(euc), f2) {
-        euc
+        (euc, open)
     } else {
-        frac
+        (frac, open)
     }
 }
 
@@ -160,10 +163,9 @@ fn euclid_vec(e: &Euclid, p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
 /// pair can be.
 #[inline(always)]
 fn euclid_row(e: &Euclid, p: [f64; 3], q: [f64; 3], undecided: &mut bool) -> f64 {
-    let r2 = n2(euclid_vec(e, p, q));
-    if r2.is_nan() {
-        *undecided |= slant::refused(p, q, r2);
-    }
+    let (x, open) = euclid_marked(e, p, q);
+    let r2 = n2(x);
+    *undecided |= open || (r2.is_nan() && slant::refused(p, q, r2));
     r2
 }
 
@@ -177,7 +179,8 @@ pub(crate) struct Warm<'a> {
 /// Pairs of a batch that have no answer of the plain kind.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Refused {
-    /// The nearest image is undecided; the distance is NaN.
+    /// The nearest image is undecided; the distance is the candidate the
+    /// search kept, or NaN when there is none.
     pub(crate) undecided: bool,
     /// The shift of an image does not fit `i32`; it was left as it was.
     pub(crate) shift: bool,
@@ -199,11 +202,11 @@ pub(crate) fn exact_row(
     refused: &mut Refused,
 ) -> f64 {
     let r2 = n2(image.x);
+    let undecided = slant::undecided(p, q, &image) || slant::refused(p, q, r2);
+    refused.undecided |= undecided;
     match stored_shift(image.k) {
         Some(k) => *img = k,
         None => {
-            let undecided = slant::refused(p, q, r2);
-            refused.undecided |= undecided;
             refused.shift |= !undecided && !r2.is_nan();
         }
     }
@@ -219,11 +222,13 @@ fn warm_miss(w: &Warm, p: [f64; 3], q: [f64; 3], img: &mut [i32; 3], refused: &m
         let image = slant::nearest(&w.euclid.h, 3, p, q);
         return exact_row(image, p, q, img, refused);
     }
-    let e = euclid_vec(&w.euclid, p, q);
+    let (e, open) = euclid_marked(&w.euclid, p, q);
     let r2 = n2(e);
-    if r2.is_nan() {
-        refused.undecided |= slant::refused(p, q, r2);
-        return r2;
+    if open || r2.is_nan() {
+        refused.undecided |= open || slant::refused(p, q, r2);
+        if r2.is_nan() {
+            return r2;
+        }
     }
     let n = kernel::mul(w.hinv, sub(dp, e));
     *img = [

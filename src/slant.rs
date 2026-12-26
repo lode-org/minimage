@@ -104,6 +104,9 @@ const TIE: f64 = 1e-12;
 pub(crate) struct Image {
     pub(crate) x: [f64; 3],
     pub(crate) k: [f64; 3],
+    /// The search could not certify `x`. When `x` is finite it is the
+    /// candidate the search kept.
+    pub(crate) undecided: bool,
 }
 
 impl Image {
@@ -111,7 +114,38 @@ impl Image {
     pub(crate) const NONE: Self = Self {
         x: [f64::NAN; 3],
         k: [f64::NAN; 3],
+        undecided: true,
     };
+
+    /// A certified image.
+    pub(crate) const fn certified(x: [f64; 3], k: [f64; 3]) -> Self {
+        Self {
+            x,
+            k,
+            undecided: false,
+        }
+    }
+
+    /// The candidate `x` when it is finite and the inputs are numbers,
+    /// otherwise [`Image::NONE`].
+    pub(crate) fn kept(x: [f64; 3], k: [f64; 3], p: [f64; 3], q: [f64; 3]) -> Self {
+        if x.iter().all(|e| e.is_finite()) && p.iter().chain(&q).all(|e| e.is_finite()) {
+            Self {
+                x,
+                k,
+                undecided: true,
+            }
+        } else {
+            Self::NONE
+        }
+    }
+}
+
+/// Whether `image`, the nearest image of `q - p`, is undecided although
+/// both positions are numbers.
+#[inline]
+pub(crate) fn undecided(p: [f64; 3], q: [f64; 3], image: &Image) -> bool {
+    image.undecided && p.iter().chain(&q).all(|e| e.is_finite())
 }
 
 /// Whether `x`, the nearest image of `q - p`, was refused: it is NaN
@@ -417,8 +451,9 @@ impl Slant {
         (error - fa * fb * dot(a.r, b.r)).max(0.0)
     }
 
-    /// The nearest image of `q - p`, or [`Image::NONE`] when it is
-    /// undecided or an input is not finite.
+    /// The nearest image of `q - p`. An image the search cannot certify
+    /// keeps its finite candidate and sets [`Image::undecided`].
+    /// [`Image::NONE`] when no candidate is finite or an input is not.
     pub(crate) fn nearest(&self, p: [f64; 3], q: [f64; 3]) -> Image {
         let y = [
             Double::difference(q[0], p[0]),
@@ -466,20 +501,20 @@ impl Slant {
                     .zip(v.m)
                     .all(|(a, m)| a.abs().max((f * m).abs()) < EXACT)
                 {
-                    return Image::NONE;
+                    return Image::kept(at(k), k, p, q);
                 }
                 moved = true;
             }
             if !moved {
                 return if self.certified(x, k, p, q) {
-                    Image { x, k }
+                    Image::certified(x, k)
                 } else {
-                    Image::NONE
+                    Image::kept(x, k, p, q)
                 };
             }
             x = at(k);
         }
-        Image::NONE
+        Image::kept(x, k, p, q)
     }
 
     /// Whether no image of any difference and lattice that round to the
@@ -577,8 +612,8 @@ pub(crate) fn of(h: [[f64; 3]; 3], rank: usize) -> Option<Rc<Slant>> {
     })
 }
 
-/// The nearest image of `q - p` over the first `rank` vectors of `h`,
-/// or [`Image::NONE`].
+/// The nearest image of `q - p` over the first `rank` vectors of `h`.
+/// An undecided image keeps its finite candidate.
 #[inline(always)]
 pub(crate) fn nearest(h: &[[f64; 3]; 3], rank: usize, p: [f64; 3], q: [f64; 3]) -> Image {
     // The positions go in registers: a caller that never gets here then

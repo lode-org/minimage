@@ -200,7 +200,7 @@ fn filter_runs(
 /// `xyz` is bead-major in the same length units as `cell`: bead `b`,
 /// atom `a` is `xyz[b * atoms + a]`, with `atoms = xyz.len() / beads`.
 /// Each bead counts at its image nearest to bead 0
-/// ([`Cell::try_displacement_euclidean`]), for any cell shape. The mean
+/// ([`Cell::displacement_euclidean`]), for any cell shape. The mean
 /// then moves by whole lattice vectors into the primary cell, whose faces
 /// it can miss by rounding. A bead that is as near to bead 0 as to an image
 /// of bead 0 has no single image; the mean then follows the one the search
@@ -210,8 +210,8 @@ fn filter_runs(
 ///
 /// - [`Error::Empty`] if `beads == 0`, `xyz` is empty, or `xyz.len()` is
 ///   not a multiple of `beads`.
-/// - [`Error::UndecidedImage`] if the rounding of the cell and of the
-///   positions leaves the nearest image of a bead open.
+/// - [`Error::UndecidedImage`] if bead 0 and the bead are finite and the
+///   nearest image has no finite candidate.
 ///
 /// ```
 /// use minimage::{ring_centroid, Cell};
@@ -235,7 +235,12 @@ pub fn ring_centroid(cell: &Cell, beads: usize, xyz: &[[f64; 3]]) -> Result<Vec<
     for (a, first) in xyz[..atoms].iter().enumerate() {
         let mut sum = [0.0; 3];
         for b in 1..beads {
-            let d = cell.try_displacement_euclidean(*first, xyz[b * atoms + a])?;
+            let bead = xyz[b * atoms + a];
+            let d = cell.displacement_euclidean(*first, bead);
+            if d.iter().any(|e| !e.is_finite()) && first.iter().chain(&bead).all(|e| e.is_finite())
+            {
+                return Err(Error::UndecidedImage);
+            }
             for k in 0..3 {
                 sum[k] += d[k];
             }

@@ -2,9 +2,40 @@
 
 <!-- towncrier release notes start -->
 
-## 0.3.7 - 2026-12-24
+## 0.3.7 - 2026-12-25
+
+### Added
+
+`wrap_many_from_ase` wraps one batch from the lattice rows with the bits of `Cell::from_ase` and `wrap_many`, without the face widths a short batch would pay for.
+
+The default build enables `rgsafemath` beside `capi`.
+That feature requires rgsafemath-core 0.13.1.
+The rgsafemath-core 0.13.1 release publishes `batchgeom`.
+
+`MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. Every row is written, and an undecided row keeps the candidate the search kept. The ABI is minor version 1.
+
+`Cell::try_displacement_euclidean` and `PartialCell::try_displacement_euclidean` return `Error::UndecidedImage` where the rounding of the cell and of the positions leaves the nearest image open. `displacement_euclidean` and `dist2_euclidean` keep the candidate the search kept there.
+
+### Changed
+
+The package manifest requires Rust 1.91.1.
+
+The tests for a restricted cell, for reduced tilts, and for a tie are relative to the cell, so the length unit no longer changes the image that a very small cell returns.
+
+The Euclidean batches and the C ABI report an undecided nearest image as an error, after they have written the candidate the search kept. C++ and Python return that candidate. A Rust `match` on `Error` without a wildcard needs an arm for `UndecidedImage`.
 
 ### Fixed
+
+The Pages workflow gives `pages: write` and `id-token: write` to the deploy job alone.
+The build job keeps read access.
+
+The C ABI export test lists defined symbols with Apple `nm -gU` on macOS.
+Other hosts keep `nm -g --defined-only`.
+
+The `isa_golden` digests hash every NaN as `f64::NAN` and the fixed-point bits of a NaN as zero, because Rust leaves the sign and payload of a NaN result open, so the golden tests pass in release builds as well.
+
+With the `rgsafemath` feature, `dist2_many`, `dist2_pairs` and `wrap_many` read the selected single-instruction multiple-data (SIMD) path before they call rgsafemath-core.
+A forced path stays on its own kernel, and the rgsafemath-core kernels store the bits of the AVX-512 kernels they replace, past 1e6 boxes as well.
 
 The C ABI symbol check reads the cdylib under `CARGO_BUILD_TARGET`.
 
@@ -14,6 +45,18 @@ When minimage is a subproject, Meson passes the top-level build.
 The C ABI export test reads the cdylib under `CARGO_BUILD_TARGET`.
 
 The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
+
+`is_minkowski_reduced` and `minkowski_reduce` compare lengths relative to the cell, so the length unit no longer changes the answer: a hexagonal prism with edges of 1000 was reported as not reduced. The reduction of a cell at the limit of the inequalities no longer runs 10,000 rounds.
+
+`ring_centroid` averages each bead at its image nearest to bead 0 in a cell of any shape. It rounded the fractional differences before, so in a slanted cell the centre could be half a cell off without an error. An undecided image with a finite candidate keeps that candidate, and the mean follows it. `Error::UndecidedImage` is the result in Rust, C, C++, and Python when the inputs are finite and the candidate is not.
+
+The Euclidean nearest image of a strongly slanted cell is the nearest one. The reduction of the lattice stopped against a tolerance that grew with the longest vector, so at a slant of `1e5` it could leave out a neighbour, and an image came back up to 1.7 length units too long. Past a slant of 1024, or a difference of hundreds of cells, minimage now reduces the lattice and evaluates the image with error-free sums and products. The error-free operations follow `rgsafemath`.
+
+The face widths and the inverse of a strongly slanted cell keep their digits. The face normals were differences of long products, so with two edges sheared by `1e8` a width could be twice its value, and the cutoff check and `image_extents` followed it. Such a cell now takes the normals and the volume from error-free products. The lattice of the C ABI does the same for one, two, and three periodic vectors.
+
+`reduce_tilts` reduces a tilt of any size. It stopped after 20 shifts and returned the cell with its tilts still large, left a tilt up to 0.1 percent past half an edge, and shifted away from the cell when an edge pointed along a negative axis. A cell whose reduced edges need `2^53` or more copies of an edge is now `Error::BadBox`.
+
+`dist2_euclidean_pairs_warm` returns `Error::ImageShiftOverflow` for a shift that does not fit `i32`. It stored a clamped shift before, which named another image.
 
 ## 0.3.6 - 2026-12-23
 

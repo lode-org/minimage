@@ -76,7 +76,7 @@ pub const MINIMAGE_STATUS_INCOMPATIBLE: i32 = 4;
 
 /// The rounding of the lattice vectors and of the positions leaves the
 /// nearest image of at least one row undecided. Every row was written, and
-/// those rows are NaN. Added in ABI 1.1.
+/// an undecided row keeps its candidate. Added in ABI 1.1.
 pub const MINIMAGE_STATUS_UNDECIDED: i32 = 5;
 
 // The negative codes are written as differences so that the generated C
@@ -1185,8 +1185,8 @@ unsafe fn rows_from_two(
     Ok(())
 }
 
-/// The nearest image of each pair `(p, q)` into `out`, NaN where it is
-/// undecided.
+/// The nearest image of each pair `(p, q)` into `out`. An undecided
+/// row keeps its candidate.
 fn nearest_rows(
     lattice: &minimage_lattice,
     pairs: impl Iterator<Item = ([f64; 3], [f64; 3])>,
@@ -1194,13 +1194,11 @@ fn nearest_rows(
     undecided: &StdCell<bool>,
 ) {
     for ((p, q), o) in pairs.zip(out) {
-        *o = lattice
-            .nearest
-            .try_displacement_euclidean(p, q)
-            .unwrap_or_else(|_| {
-                undecided.set(true);
-                [f64::NAN; 3]
-            });
+        let (image, open) = lattice.nearest.euclidean_marked(p, q);
+        if open {
+            undecided.set(true);
+        }
+        *o = image;
     }
 }
 
@@ -1310,7 +1308,7 @@ pub unsafe extern "C" fn minimage_lattice_wrap_pairs(
 /// image of at least one row undecided; `MINIMAGE_STATUS_NULL_POINTER`,
 /// `MINIMAGE_STATUS_BAD_COUNT`, or `MINIMAGE_STATUS_BAD_OVERLAP` for a
 /// misuse. With `MINIMAGE_STATUS_UNDECIDED` every row was written, and the
-/// undecided ones are NaN. It takes a longest vector of more than 1024
+/// undecided ones keep their candidates. It takes a longest vector of more than 1024
 /// widths, or a difference of hundreds of cells. When `n` is zero the
 /// buffers are not read.
 ///

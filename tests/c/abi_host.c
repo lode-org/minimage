@@ -481,7 +481,8 @@ static void check_failures(void) {
           MINIMAGE_STATUS_UNDECIDED);
     CHECK(ops.last_error() != NULL);
     CHECK(fabs(rows[0] - 0.1) < 1e-6 && fabs(rows[1] - 0.1) < 1e-6);
-    CHECK(isnan(rows[3]) && isnan(rows[4]) && isnan(rows[5]));
+    CHECK(isfinite(rows[3]) && isfinite(rows[4]) && isfinite(rows[5]));
+    CHECK(fabs(rows[3] * rows[3] + rows[4] * rows[4] + rows[5] * rows[5] - 9.0) < 1e-6);
     ops.lattice_free(lattice);
     ops.lattice_free(NULL);
     printf("failures: each cause has its own code\n");
