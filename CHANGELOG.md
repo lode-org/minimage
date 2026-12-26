@@ -9,8 +9,8 @@
 `wrap_many_from_ase` wraps one batch from the lattice rows with the bits of `Cell::from_ase` and `wrap_many`, without the face widths a short batch would pay for.
 
 The default build enables `rgsafemath` beside `capi`.
-That feature requires rgsafemath-core 0.13.1.
-The rgsafemath-core 0.13.1 release publishes `batchgeom`.
+That feature requires rgsafemath-core 0.14.0.
+That release publishes `batchgeom`.
 
 `MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. Every row is written, and an undecided row keeps the candidate the search kept. The ABI is minor version 1.
 
