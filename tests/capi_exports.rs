@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 const PREFIX: &str = "minimage_";
 
@@ -106,6 +107,14 @@ fn assert_same(what: &str, listed: &[String], exported: &BTreeSet<String>) {
         extra.is_empty() && missing.is_empty(),
         "{what} and the cdylib disagree\n  exported but not listed: {missing:?}\n  listed but not exported: {extra:?}"
     );
+}
+
+/// The cdylib, built once for all tests in this file. A second `cargo build`
+/// into the same directory removes the library and copies it again on macOS,
+/// so a test that ran beside it could find no file.
+fn cdylib() -> &'static Path {
+    static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
+    LIBRARY.get_or_init(|| build_cdylib(Path::new(env!("CARGO_MANIFEST_DIR"))))
 }
 
 fn build_cdylib(manifest_dir: &Path) -> PathBuf {
@@ -214,7 +223,7 @@ fn reference_catalog_matches_cdylib_exports() {
         "reference.org documents a symbol more than once"
     );
 
-    let exported = exported_symbols(&build_cdylib(manifest_dir));
+    let exported = exported_symbols(cdylib());
     assert!(
         !exported.is_empty(),
         "cdylib exports no `{PREFIX}*` symbols"
@@ -247,7 +256,7 @@ fn cbindgen_allowlist_and_header_match_cdylib_exports() {
         "no `{PREFIX}*` declarations in include/minimage.h"
     );
 
-    let exported = exported_symbols(&build_cdylib(manifest_dir));
+    let exported = exported_symbols(cdylib());
     assert_same("cbindgen.toml [export] include", &allowlisted, &exported);
     assert_same("include/minimage.h", &declared, &exported);
 }
