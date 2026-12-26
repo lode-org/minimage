@@ -824,6 +824,53 @@ fn an_upper_face_is_the_lower_one() {
     }
 }
 
+/// `x - origin` rounds here, so a point beside a face may have no image
+/// whose rounded fraction is in range.
+#[test]
+fn a_face_wraps_into_the_cell_from_any_origin() {
+    let origins = points(500, 21, 10.0);
+    for (n, origin) in origins.iter().enumerate() {
+        let edge = (n + 1) as f64;
+        for mask in 0..8 {
+            for tilt in [0.0, 1.0] {
+                let rows = [
+                    [edge, 0.0, 0.0],
+                    [0.3 * edge * tilt, edge, 0.0],
+                    [0.1 * edge * tilt, 0.2 * edge * tilt, edge],
+                ];
+                let rows = negate(rows, mask);
+                let lattice = Lattice::general(rows, ALL, *origin).unwrap();
+                let mut ps = Vec::new();
+                for axis in 0..3 {
+                    for m in [-1.0, 0.0, 1.0, 2.0] {
+                        let face: f64 = origin[axis] + m * edge;
+                        for x in [face.next_down(), face, face.next_up()] {
+                            for other in [0.5, 1.5] {
+                                let mut p = origin.map(|o| o + other * edge);
+                                p[axis] = x;
+                                ps.push(p);
+                            }
+                        }
+                    }
+                }
+                let wrapped = lattice.wrap_points(&ps).unwrap();
+                for (p, w) in ps.iter().zip(&wrapped) {
+                    // Only the c face of the sheared cell is flat.
+                    for k in if tilt == 0.0 { 0..3 } else { 2..3 } {
+                        let s = (w[k] - origin[k]) / rows[k][k];
+                        assert!((0.0..1.0).contains(&s), "{rows:?} {origin:?}: {p:?} {w:?}");
+                        let moved = (p[k] - w[k]) / edge;
+                        assert!((moved - moved.round()).abs() < 1e-13, "{p:?} {w:?}");
+                    }
+                }
+                if tilt == 0.0 {
+                    assert_eq!(lattice.wrap_points(&wrapped).unwrap(), wrapped);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_lattice_without_periodic_axes_moves_no_point() {
     let open = Lattice::diagonal([-10.0; 3], [false; 3], [0.0; 3]).unwrap();
