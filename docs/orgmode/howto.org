@@ -220,18 +220,18 @@ When that one comes first on =PATH=, call cocogitto by its full path, for exampl
 Bump from a clean checkout of the main branch, then push the commit and the tag.
 
 #+begin_src sh
-cog bump --version 0.3.0
-git push origin main v0.3.0
+cog bump --version 0.4.0
+git push origin main v0.4.0
 #+end_src
 
 The =pre_bump_hooks= in =cog.toml= run in this order:
 
-1. =scripts/crate_version.py --set 0.3.0= writes the version into =[workspace.package]=.
-2. =scripts/sync-version.py --release= sets =[workspace.metadata.release].tag= to =v0.3.0=, and the =CITATION.cff= =date-released= and the =codemeta.json= =datePublished= to today (UTC), then rewrites every copy.
+1. =scripts/crate_version.py --set 0.4.0= writes the version into =[workspace.package]=.
+2. =scripts/sync-version.py --release= sets =[workspace.metadata.release].tag= to =v0.4.0=, and the =CITATION.cff= =date-released= and the =codemeta.json= =datePublished= to today (UTC), then rewrites every copy.
 3. =towncrier build= moves the newsfragments into =CHANGELOG.md=.
-4. =scripts/check_version_lockstep.py --tag v0.3.0= reads every copy back and checks the tag.
+4. =scripts/check_version_lockstep.py --tag v0.4.0= reads every copy back and checks the tag.
 
-=cog bump= then makes the release commit and tags it =v0.3.0=.
+=cog bump= then makes the release commit and tags it =v0.4.0=.
 A failed hook stops it before the commit.
 
 ** The wrap tag rule

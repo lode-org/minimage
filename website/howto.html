@@ -293,8 +293,8 @@ Bump from a clean checkout of the main branch, then push the commit and the tag.
 </p>
 
 <div class="org-src-container">
-<pre class="src src-sh"><code>cog bump --version 0.3.0
-git push origin main v0.3.0
+<pre class="src src-sh"><code>cog bump --version 0.4.0
+git push origin main v0.4.0
 </code></pre>
 </div>
 
@@ -303,14 +303,14 @@ The <code>pre_bump_hooks</code> in <code>cog.toml</code> run in this order:
 </p>
 
 <ol class="org-ol">
-<li><code>scripts/crate_version.py --set 0.3.0</code> writes the version into <code>[workspace.package]</code>.</li>
-<li><code>scripts/sync-version.py --release</code> sets <code>[workspace.metadata.release].tag</code> to <code>v0.3.0</code>, and the <code>CITATION.cff</code> <code>date-released</code> and the <code>codemeta.json</code> <code>datePublished</code> to today (UTC), then rewrites every copy.</li>
+<li><code>scripts/crate_version.py --set 0.4.0</code> writes the version into <code>[workspace.package]</code>.</li>
+<li><code>scripts/sync-version.py --release</code> sets <code>[workspace.metadata.release].tag</code> to <code>v0.4.0</code>, and the <code>CITATION.cff</code> <code>date-released</code> and the <code>codemeta.json</code> <code>datePublished</code> to today (UTC), then rewrites every copy.</li>
 <li><code>towncrier build</code> moves the newsfragments into <code>CHANGELOG.md</code>.</li>
-<li><code>scripts/check_version_lockstep.py --tag v0.3.0</code> reads every copy back and checks the tag.</li>
+<li><code>scripts/check_version_lockstep.py --tag v0.4.0</code> reads every copy back and checks the tag.</li>
 </ol>
 
 <p>
-<code>cog bump</code> then makes the release commit and tags it <code>v0.3.0</code>.
+<code>cog bump</code> then makes the release commit and tags it <code>v0.4.0</code>.
 A failed hook stops it before the commit.
 </p>
 </div>

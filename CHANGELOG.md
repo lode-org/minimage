@@ -36,6 +36,9 @@ The Euclidean batches and the C ABI report an undecided nearest image as an erro
 
 ### Fixed
 
+Closing or merging a pull request cancels the workflow runs of that pull request.
+The run that the close starts does no job.
+
 The Pages workflow gives `pages: write` and `id-token: write` to the deploy job alone.
 The build job keeps read access.
 
@@ -51,12 +54,8 @@ The C ABI symbol check reads the cdylib under `CARGO_BUILD_TARGET`.
 
 The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
 
-The `isa_golden` digests hash every NaN as `f64::NAN`, because Rust leaves the sign and payload of a NaN result open, so the golden tests pass in release builds as well.
-
 The cargo linker check reads `build.ninja` and `meson-info`.
 When minimage is a subproject, Meson passes the top-level build.
-
-With the `rgsafemath` feature, `dist2_many`, `dist2_pairs` and `wrap_many` read the selected SIMD path before they call rgsafemath-core. A forced path stays on its own kernel, and the rgsafemath-core kernels store the bits of the AVX-512 kernels they replace, past 1e6 boxes as well.
 
 `is_minkowski_reduced` and `minkowski_reduce` compare lengths relative to the cell, so the length unit no longer changes the answer: a hexagonal prism with edges of 1000 was reported as not reduced. The reduction of a cell at the limit of the inequalities no longer runs 10,000 rounds.
 
