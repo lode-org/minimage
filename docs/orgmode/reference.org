@@ -286,7 +286,9 @@ Exported module items: =Cell=, =PartialCell=, =PeriodicSpace=,
 Array arguments accept any host CPU DLPack producer, read in place when
 contiguous and aligned; array results return a NumPy array (or a list
 when NumPy is absent). Invalid inputs raise =ValueError=, =TypeError=,
-or =BufferError=.
+or =BufferError=. Every integer shift and every fixed-point fraction
+counts along the vectors that the =Cell= was given, also along a
+negative edge; =Cell.a=, =b=, and =c= return them.
 
 ** GIL release and DLPack buffer contract
 
