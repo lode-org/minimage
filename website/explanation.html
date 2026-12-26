@@ -289,9 +289,9 @@ evaluates each reduced vector from <code>H</code> with error-free sums and produ
 whether the image it found is the nearest one for every cell and every
 pair of positions that round to the given doubles. When it is not, the
 input does not decide the nearest image. <code>displacement_euclidean</code> then
-returns NaN, <code>try_displacement_euclidean</code> and the batches return
-<code>Error::UndecidedImage</code>, the C entry points fail, and C++ and Python
-raise.
+keeps the candidate the search kept, <code>try_displacement_euclidean</code> and
+the batches return <code>Error::UndecidedImage</code>, and the C entry points fail
+after writing that candidate. C++ and Python return the candidate.
 </p>
 
 <p>
@@ -551,8 +551,8 @@ inputs leaves open, in <code>try_displacement_euclidean</code>, in the
 Euclidean batches and in <code>ring_centroid</code>. Once constructed, the other
 per-pair methods on <code>Cell</code> and <code>PartialCell</code> return no error
 (<code>dist2_shifted_indexed</code> panics on an out-of-bounds index, and
-<code>displacement_euclidean</code> and <code>dist2_euclidean</code> give NaN for an
-undecided image).
+<code>displacement_euclidean</code> and <code>dist2_euclidean</code> keep the candidate of
+an undecided image).
 <code>wrap_ortho_half_strict</code> returns NaN, without panicking, for a
 non-finite component or a non-finite or non-positive length.</li>
 <li><strong><strong>C ABI (<code>minimage_*</code>)</strong></strong>: every <code>int</code>-returning function returns <code>0</code> on

@@ -117,7 +117,7 @@ returned as =MINIMAGE_STATUS_PANIC=.
 | =MINIMAGE_STATUS_BAD_CELL= | 2 | Zero, infinite, or NaN periodic edge, dependent periodic vectors, or non-finite origin |
 | =MINIMAGE_STATUS_UNSUPPORTED= | 3 | The matching capability is zero; nothing was written |
 | =MINIMAGE_STATUS_INCOMPATIBLE= | 4 | Another major version or layout revision |
-| =MINIMAGE_STATUS_UNDECIDED= | 5 | The rounding of the inputs leaves the nearest image of some row undecided; those rows are NaN and the others are written (minor version 1) |
+| =MINIMAGE_STATUS_UNDECIDED= | 5 | The rounding of the inputs leaves the nearest image of some row undecided; every row is written and an undecided row keeps its candidate (minor version 1) |
 | =MINIMAGE_STATUS_NULL_POINTER= | -1 | A required pointer is null |
 | =MINIMAGE_STATUS_BAD_SIZE= | -2 | A struct's =size= is smaller than the =size= member |
 | =MINIMAGE_STATUS_BAD_COUNT= | -3 | A row count whose buffer would not fit in the address space |
@@ -252,10 +252,10 @@ half-box tie keeps the engine wrap =s - floor(s + 1/2)=, as
 =PartialCell= is a =Cell= and returns its displacement bit for bit.
 
 Where the rounding of the cell and of the positions leaves the nearest
-image undecided, =displacement_euclidean= and =dist2_euclidean= return
-NaN and =try_displacement_euclidean= returns =Error::UndecidedImage=. A
-batch returns that error too, after it has written every row; the
-undecided rows are NaN. It takes a slant above 1024 or a difference of
+image undecided, =displacement_euclidean= and =dist2_euclidean= keep the
+candidate the search kept and =try_displacement_euclidean= returns
+=Error::UndecidedImage=. A batch returns that error too, after it has
+written every row; an undecided row keeps that candidate. It takes a slant above 1024 or a difference of
 hundreds of cells
 ([[file:explanation.org][Slanted cells and undecided images]]).
 

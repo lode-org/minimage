@@ -1243,12 +1243,13 @@ impl Cell {
     /// image evaluated that way. An image whose squared length is within
     /// about `1e-12` of the least one counts as a tie.
     ///
-    /// # NaN
+    /// # Undecided images
     ///
     /// `H`, `p`, and `q` are rounded numbers, and a strong slant
     /// multiplies their rounding. When the nearest image is not the same
-    /// for every cell and pair that round to these, all three components
-    /// are NaN. [`Self::try_displacement_euclidean`] returns an error
+    /// for every cell and pair that round to these, the result is the
+    /// finite candidate the search kept, or NaN when no candidate is
+    /// finite. [`Self::try_displacement_euclidean`] returns an error
     /// instead. The queries short of both limits are always decided.
     ///
     /// ```
@@ -1288,7 +1289,30 @@ impl Cell {
         self.euclidean_far(dp, frac[0], frac[1], frac[2], f2)
     }
 
-    /// [`Self::displacement_euclidean`], with an error in place of NaN.
+    /// [`Self::displacement_euclidean`], and whether the nearest image is
+    /// undecided. An undecided image is the finite candidate the search
+    /// kept, or NaN when there is none.
+    #[inline]
+    pub(crate) fn euclidean_marked(&self, p: [f64; 3], q: [f64; 3]) -> ([f64; 3], bool) {
+        let dp = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+        if self.ortho {
+            return (kernel::ortho_wrap(self.widths, dp), false);
+        }
+        let frac = self.wrap_coset(dp);
+        let f2 = kernel::n2(frac);
+        let far = self.reach.is_far(dp);
+        if (f2 < self.reach.smith2) & !far {
+            return (frac, false);
+        }
+        if far {
+            let image = slant::nearest(&self.h, 3, p, q);
+            return (image.x, slant::undecided(p, q, &image));
+        }
+        self.euclidean_far_marked(p, q, dp, frac, f2)
+    }
+
+    /// [`Self::displacement_euclidean`], with an error when the nearest
+    /// image is undecided.
     ///
     /// # Errors
     ///
@@ -1322,8 +1346,8 @@ impl Cell {
     /// ```
     #[inline]
     pub fn try_displacement_euclidean(&self, p: [f64; 3], q: [f64; 3]) -> Result<[f64; 3], Error> {
-        let x = self.displacement_euclidean(p, q);
-        if slant::refused(p, q, x[0] + x[1] + x[2]) {
+        let (x, undecided) = self.euclidean_marked(p, q);
+        if undecided || slant::refused(p, q, x[0] + x[1] + x[2]) {
             return Err(Error::UndecidedImage);
         }
         Ok(x)
@@ -1352,6 +1376,24 @@ impl Cell {
             euc
         } else {
             frac
+        }
+    }
+
+    /// [`Self::euclidean_far`], and whether the nearest image is undecided.
+    fn euclidean_far_marked(
+        &self,
+        p: [f64; 3],
+        q: [f64; 3],
+        dp: [f64; 3],
+        frac: [f64; 3],
+        f2: f64,
+    ) -> ([f64; 3], bool) {
+        let (euc, undecided) = selling::closest_for_marked(self.h, dp, frac);
+        let undecided = undecided && p.iter().chain(&q).all(|e| e.is_finite());
+        if shorter(kernel::n2(euc), f2) {
+            (euc, undecided)
+        } else {
+            (frac, undecided)
         }
     }
 

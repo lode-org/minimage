@@ -273,8 +273,8 @@ impl PartialCell {
     /// half-box tie along a periodic axis, keeps the engine wrap
     /// `s - floor(s + 1/2)`.
     ///
-    /// All three components are NaN when the rounding of the cell and of
-    /// the positions leaves the nearest image undecided, as in
+    /// The candidate the search kept is returned when the rounding of the
+    /// cell and of the positions leaves the nearest image undecided, as in
     /// [`Cell::displacement_euclidean`]. That takes a slant (the longest
     /// periodic vector over the smallest width) above 1024, or one whose
     /// product with the number of images crossed is above 1024.
@@ -313,7 +313,8 @@ impl PartialCell {
         }
     }
 
-    /// [`Self::displacement_euclidean`], with an error in place of NaN.
+    /// [`Self::displacement_euclidean`], with an error when the nearest
+    /// image is undecided.
     ///
     /// # Errors
     ///
@@ -323,11 +324,47 @@ impl PartialCell {
     /// input is not an error and gives NaN.
     #[inline]
     pub fn try_displacement_euclidean(&self, p: [f64; 3], q: [f64; 3]) -> Result<[f64; 3], Error> {
-        let x = self.displacement_euclidean(p, q);
-        if slant::refused(p, q, x[0] + x[1] + x[2]) {
+        let (x, undecided) = self.euclidean_marked(p, q);
+        if undecided || slant::refused(p, q, x[0] + x[1] + x[2]) {
             return Err(Error::UndecidedImage);
         }
         Ok(x)
+    }
+
+    /// [`Self::displacement_euclidean`], and whether the nearest image is
+    /// undecided.
+    #[inline]
+    pub(crate) fn euclidean_marked(&self, p: [f64; 3], q: [f64; 3]) -> ([f64; 3], bool) {
+        let marked = |h: &[[f64; 3]; 3], rank: usize| {
+            let image = slant::nearest(h, rank, p, q);
+            (image.x, slant::undecided(p, q, &image))
+        };
+        match &self.kind {
+            Kind::Full(cell) => cell.euclidean_marked(p, q),
+            Kind::Open => ([q[0] - p[0], q[1] - p[1], q[2] - p[2]], false),
+            Kind::Wire { a, dual } => {
+                let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+                let s = dot(d, *dual);
+                if !is_near(s * s) {
+                    return marked(&[*a, [0.0; 3], [0.0; 3]], 1);
+                }
+                (self.displacement_euclidean(p, q), false)
+            }
+            Kind::Slab {
+                basis,
+                dual,
+                slant2,
+                ..
+            } => {
+                let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+                let (sa, sb) = (dot(d, dual[0]), dot(d, dual[1]));
+                if !is_near((sa * sa + sb * sb) * slant2) {
+                    return marked(&plane(*basis), 2);
+                }
+                (self.displacement_euclidean(p, q), false)
+            }
+            Kind::SlantedSlab { basis } => marked(&plane(*basis), 2),
+        }
     }
 
     /// Squared length of [`Self::displacement_euclidean`], in the cell's

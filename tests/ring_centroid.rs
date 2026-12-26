@@ -1,7 +1,7 @@
 //! `ring_centroid` in cells of any slant. Edges and beads are integers in
 //! units of `1/128`, so every position is one double.
 
-use minimage::{ring_centroid, Cell, Error};
+use minimage::{ring_centroid, Cell};
 
 const UNIT: f64 = 1.0 / 128.0;
 type Row = [i64; 3];
@@ -105,7 +105,7 @@ fn beads_in_one_place_keep_their_position() {
 }
 
 #[test]
-fn an_undecided_bead_is_an_error() {
+fn an_undecided_bead_keeps_a_centroid() {
     let cell = Cell::from_vectors(
         [4.1, 0.3, 0.0],
         [4.1e7, 3.0e6 + 6.0, 0.0],
@@ -116,10 +116,8 @@ fn an_undecided_bead_is_an_error() {
     let near = [4.2, 0.4, 0.0];
     let half = [0.0, 3.0, 0.0];
     assert!(ring_centroid(&cell, 2, &[[0.0; 3], near]).is_ok());
-    assert_eq!(
-        ring_centroid(&cell, 2, &[[0.0; 3], half]),
-        Err(Error::UndecidedImage)
-    );
+    let centre = ring_centroid(&cell, 2, &[[0.0; 3], half]).unwrap();
+    assert!(centre[0].iter().all(|x| x.is_finite()), "{centre:?}");
 }
 
 /// `x` moved by `n` representable numbers.

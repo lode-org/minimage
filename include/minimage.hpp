@@ -56,6 +56,19 @@ inline void check(int status, const char *what) {
   }
 }
 
+/// Like [`check`], but an undecided nearest image whose output was
+/// written is accepted.
+inline void check_kept(int status, const char *what) {
+  if (status == 0) {
+    return;
+  }
+  const char *msg = minimage_last_error();
+  if (msg && std::string(msg).find("undecided") != std::string::npos) {
+    return;
+  }
+  throw Error(status, msg ? std::string(msg) : std::string(what));
+}
+
 /// Periodic parallelepiped.
 ///
 /// Fields match `mi_cell`: lattice vectors `a`, `b`, `c` (columns of
@@ -214,7 +227,7 @@ struct Cell {
                          std::array<double, 3> q) const {
     const mi_cell box = raw();
     std::array<double, 3> dr{};
-    check(minimage_displacement_euclidean(&box, p.data(), q.data(), dr.data()),
+    check_kept(minimage_displacement_euclidean(&box, p.data(), q.data(), dr.data()),
           "minimage: displacement_euclidean failed");
     return dr;
   }
@@ -257,7 +270,7 @@ struct Cell {
   void dist2_euclidean_many(std::array<double, 3> p, const double *qs,
                             std::size_t n, double *out) const {
     const mi_cell box = raw();
-    check(minimage_dist2_euclidean_many(&box, p.data(), qs, n, out),
+    check_kept(minimage_dist2_euclidean_many(&box, p.data(), qs, n, out),
           "minimage: dist2_euclidean_many failed");
   }
 
@@ -267,7 +280,7 @@ struct Cell {
   void dist2_euclidean_pairs(const double *ps, const double *qs,
                              std::size_t n, double *out) const {
     const mi_cell box = raw();
-    check(minimage_dist2_euclidean_pairs(&box, ps, qs, n, out),
+    check_kept(minimage_dist2_euclidean_pairs(&box, ps, qs, n, out),
           "minimage: dist2_euclidean_pairs failed");
   }
 
@@ -279,7 +292,7 @@ struct Cell {
                                   std::size_t n, std::int32_t *images,
                                   double *out) const {
     const mi_cell box = raw();
-    check(minimage_dist2_euclidean_pairs_warm(&box, ps, qs, n, images, out),
+    check_kept(minimage_dist2_euclidean_pairs_warm(&box, ps, qs, n, images, out),
           "minimage: dist2_euclidean_pairs_warm failed");
   }
 };

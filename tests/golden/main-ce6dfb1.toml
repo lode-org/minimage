@@ -6,14 +6,15 @@
 # main's AVX hashes for the two far keys that do not follow the scalar order.
 # The Euclidean keys of the golden and far batches are this tree's scalar
 # result too: rows about a thousand widths apart take the certified search,
-# and main's digits for them were noise. Their main hashes end in `_main`.
+# and an undecided row keeps its candidate.
+# Their main hashes end in `_main`.
 # Those `_main` hashes are develop's Euclidean hashes, taken with NaN as f64::NAN.
 # The `near` keys, whose rows are a few boxes apart, are from main d702451.
 far dist2_ortho_diffs_main = "1c62fb2b7c46dba6cacc9fca83f3f7e6469bf85379e9147dbc87e6b40c83345c"
 far dist2_shifted_many_main = "15be8c8e09687e8ca72278f295970aaaa6d9dd97d3e66235f810b89674c3f8e1"
 far dist2_euclidean_many_general = "9848836c40ef598f7cfd9077d451c41b9bc48e68f2f92d8fc01ccacf0bf89126"
 far dist2_euclidean_many_general_main = "57a728739f72c319e864d7dd7347a508b90803cb2b8e5213b4a2f6a6e145dd97"
-far dist2_euclidean_many_tri = "2ca5ec850228a6b7a7dc936ff9f1e98f02689c622bd51e1998a8a5f10283a710"
+far dist2_euclidean_many_tri = "0768c9ae4fe0773d62e534a0cbed995fe60fe6f72d55f0ec42ffe54234c5f9a9"
 far dist2_euclidean_many_tri_main = "6acfad08c9190fbf6a28eb1d30001fe5917a4bc804b823c411f2caa5c0b71cc7"
 far dist2_euclidean_pairs_general = "72d5df49115342ce7fa10ce6e5a74f145f66c96479ae9d27802122b8e4e09724"
 far dist2_euclidean_pairs_general_main = "f58421836ac0d98556a6b3d3923e55657ba6a7b9d2b6885973f0da2c8e94d50a"
@@ -48,7 +49,7 @@ far fixed_many_tri = "041a868b8dbb90a9d01db0bfd3c717f90f6b412e9e4e0638701b521e7e
 far wrap_many_general = "36024669692ddebed118bf52c35805a4d81044647ac8080350f66d9f47b04e44"
 far wrap_many_ortho = "c50c18778b03dd7f1ac54386646b9a89f9770b2867b4b0697127aa4f477abf60"
 far wrap_many_tri = "fc606d14dfbd2a6c616da83f7ec5e57527ce1e2bba2a470b22456d24b82873cb"
-golden dist2_euclidean_many_general = "419221fd7a5ce8332fbe28b749320f92b708b5b29f8f05deb03e43f9c9180a99"
+golden dist2_euclidean_many_general = "0021d1b1477369ad8ab03f16e18cf035e6d2e1514c0d03306c19ed1984c69ebf"
 golden dist2_euclidean_many_general_main = "0df2b84037b59e116391a018863c583256fa728ae5ac514dbd3cd69eb05f9e04"
 golden dist2_euclidean_many_tri = "b0f81d4205af2e848b5fa176c1e2161192442d54ba90ad3fd4469dc5e668380b"
 golden dist2_euclidean_many_tri_main = "f1e1a419e2a4742fbf6b1485592e76ace74f3d680a6c18b583afa4fb7af84a1e"

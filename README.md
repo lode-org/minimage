@@ -205,9 +205,11 @@ reference and the how-to for the layouts, the codes, and the thread rules.
   checks Smith's half-altitude bound and falls back to the Selling
   superbasis slicer for exact Voronoi nearest images. Where the rounding
   of a strongly slanted cell or of a very long difference leaves the
-  nearest image undecided, it gives NaN in Rust
-  (`try_displacement_euclidean` gives an error) and an error in C, C++,
-  and Python.
+  nearest image undecided, `displacement_euclidean` keeps the finite
+  candidate the search kept, or NaN when no candidate is finite.
+  The C ABI writes that candidate and returns a nonzero status.
+  C++ and Python return the candidate.
+  `try_displacement_euclidean` returns `Error::UndecidedImage`.
 - **N-dimensional features**: `PeriodicSpace` assigns a positive
   period or `None` to each independent feature axis. It wraps points into
   `[0, L)`, differences into `[-L/2, L/2)`, handles contiguous row-major

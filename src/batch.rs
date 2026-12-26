@@ -152,8 +152,8 @@ pub fn dist2_pairs(
 ///
 /// Returns [`Error::BufferSize`] if `out.len() != qs.len()`.
 /// Returns [`Error::UndecidedImage`] if [`Cell::try_displacement_euclidean`]
-/// does for some pair. Every other row of `out` is written, and the rows
-/// of those pairs are NaN.
+/// does for some pair. Every row of `out` is written, and the rows
+/// of those pairs keep their candidates.
 ///
 /// ```
 /// use minimage::{dist2_euclidean_many, Cell};
@@ -235,12 +235,11 @@ fn slanted_rows(
     let slant = slant::of(cell.h(), 3);
     let mut refused = false;
     for ((p, q), o) in pairs.zip(out) {
-        let x = slant
+        let image = slant
             .as_ref()
-            .map_or(slant::Image::NONE, |s| s.nearest(p, q))
-            .x;
-        *o = crate::kernel::n2(x);
-        refused |= slant::refused(p, q, *o);
+            .map_or(slant::Image::NONE, |s| s.nearest(p, q));
+        *o = crate::kernel::n2(image.x);
+        refused |= slant::undecided(p, q, &image) || slant::refused(p, q, *o);
     }
     refused
 }
@@ -253,8 +252,8 @@ fn slanted_rows(
 /// Returns [`Error::BufferSize`] if `ps.len() != qs.len()` or
 /// `out.len() != ps.len()`.
 /// Returns [`Error::UndecidedImage`] if [`Cell::try_displacement_euclidean`]
-/// does for some pair. Every other row of `out` is written, and the rows
-/// of those pairs are NaN.
+/// does for some pair. Every row of `out` is written, and the rows
+/// of those pairs keep their candidates.
 pub fn dist2_euclidean_pairs(
     cell: &Cell,
     ps: &[[f64; 3]],
@@ -305,8 +304,8 @@ pub(crate) fn euclidean_pairs(
 /// Returns [`Error::BufferSize`] if `ps`, `qs`, `images`, and `out` do
 /// not all have the same length.
 /// Returns [`Error::UndecidedImage`] if [`Cell::try_displacement_euclidean`]
-/// does for some pair. Every other row of `out` is written, and the rows
-/// of those pairs are NaN.
+/// does for some pair. Every row of `out` is written, and the rows
+/// of those pairs keep their candidates.
 /// Returns [`Error::ImageShiftOverflow`] if a shift does not fit `i32`,
 /// which a far difference in a slanted cell can give; every row of `out`
 /// is written.

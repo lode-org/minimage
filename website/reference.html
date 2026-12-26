@@ -398,7 +398,7 @@ returned as <code>MINIMAGE_STATUS_PANIC</code>.
 <tr>
 <td class="org-left"><code>MINIMAGE_STATUS_UNDECIDED</code></td>
 <td class="org-right">5</td>
-<td class="org-left">The rounding of the inputs leaves the nearest image of some row undecided; those rows are NaN and the others are written (minor version 1)</td>
+<td class="org-left">The rounding of the inputs leaves the nearest image of some row undecided; every row is written and an undecided row keeps its candidate (minor version 1)</td>
 </tr>
 
 <tr>
@@ -914,10 +914,10 @@ half-box tie keeps the engine wrap <code>s - floor(s + 1/2)</code>, as
 
 <p>
 Where the rounding of the cell and of the positions leaves the nearest
-image undecided, <code>displacement_euclidean</code> and <code>dist2_euclidean</code> return
-NaN and <code>try_displacement_euclidean</code> returns <code>Error::UndecidedImage</code>. A
-batch returns that error too, after it has written every row; the
-undecided rows are NaN. It takes a slant above 1024 or a difference of
+image undecided, <code>displacement_euclidean</code> and <code>dist2_euclidean</code> keep the
+candidate the search kept and <code>try_displacement_euclidean</code> returns
+<code>Error::UndecidedImage</code>. A batch returns that error too, after it has
+written every row; an undecided row keeps that candidate. It takes a slant above 1024 or a difference of
 hundreds of cells
 (<a href="explanation.html">Slanted cells and undecided images</a>).
 </p>
