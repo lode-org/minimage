@@ -40,7 +40,9 @@ pub const MAX_IMAGE_COUNT: i64 = 64 * 64 * 64;
 
 /// One periodic image of pair `(i, j)` within the cutoff.
 ///
-/// `d` is `(p_i - p_j) - H shift`, and `dist2` is `|d|^2`.
+/// `d` is `(p_i - p_j) - H shift`, and `dist2` is `|d|^2`. A later
+/// release may add a field.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImagePair {
     /// Source atom index (`0 <= i < n`).

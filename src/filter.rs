@@ -14,6 +14,8 @@ use crate::Error;
 ///
 /// Capacities are kept across calls. `vector` is empty unless the call
 /// asked for vectors, and then it is one Cartesian `q + H S - p` per row.
+/// Start from [`FilterOut::default`]; a later release may add a field.
+#[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct FilterOut {
     /// Source index.

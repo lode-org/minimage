@@ -3,6 +3,20 @@
 use std::fmt;
 
 /// Why a cell, metric, reduction, or batch call could not run.
+///
+/// A later release may add a case, so a `match` in another crate needs a
+/// wildcard arm.
+///
+/// ```
+/// fn is_input(err: minimage::Error) -> bool {
+///     match err {
+///         minimage::Error::UndecidedImage => false,
+///         _ => true,
+///     }
+/// }
+/// # assert!(is_input(minimage::Error::BadBox));
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Error {
     /// Singular or degenerate cell/metric (`|det| < 1e-18`, non-finite

@@ -22,6 +22,8 @@ The rgsafemath-core 0.13.1 release publishes `batchgeom`.
 
 **Breaking in Rust:** the public enum `Error` has the new case `UndecidedImage`. A `match` on `Error` without a wildcard does not compile until it has an arm for it. linkcell 0.7.0 to 0.9.0 have such a `match`. They ask for minimage 0.3, so Cargo keeps them on 0.3.6. Use linkcell 0.10.0 with this version.
 
+**Breaking in Rust:** `Error`, `FilterOut`, and `ImagePair` are `#[non_exhaustive]`, so a later error case or field breaks no build again. A `match` on `Error` in another crate needs a wildcard arm. Start a `FilterOut` from `FilterOut::default()`; an `ImagePair` comes only from the image list calls.
+
 **Breaking for a cell with a negative edge:** in C, C++, and Python, shifts, fractions, and ring centroids now count along the edge that the caller gave, where they counted along its positive. Code that turned them itself has to stop doing so. Do not combine this version with a linkcell older than 0.10.0 for such a cell: that linkcell counts along the positive edge, and `filter_shifted` then drops valid pairs without an error.
 
 The package manifest requires Rust 1.91.1.
