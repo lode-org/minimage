@@ -2,7 +2,9 @@
 
 <!-- towncrier release notes start -->
 
-## 0.3.7 - 2026-12-25
+## 0.4.0 - 2026-12-26
+
+Version 0.3.7 was never published. Its changes are part of this release.
 
 ### Added
 
@@ -18,13 +20,15 @@ The rgsafemath-core 0.13.1 release publishes `batchgeom`.
 
 ### Changed
 
+**Breaking in Rust:** the public enum `Error` has the new case `UndecidedImage`. A `match` on `Error` without a wildcard does not compile until it has an arm for it. linkcell 0.7.0 to 0.9.0 have such a `match`. They ask for minimage 0.3, so Cargo keeps them on 0.3.6. Use linkcell 0.10.0 with this version.
+
+**Breaking for a cell with a negative edge:** in C, C++, and Python, shifts, fractions, and ring centroids now count along the edge that the caller gave, where they counted along its positive. Code that turned them itself has to stop doing so. Do not combine this version with a linkcell older than 0.10.0 for such a cell: that linkcell counts along the positive edge, and `filter_shifted` then drops valid pairs without an error.
+
 The package manifest requires Rust 1.91.1.
 
 The tests for a restricted cell, for reduced tilts, and for a tie are relative to the cell, so the length unit no longer changes the image that a very small cell returns.
 
-The Euclidean batches and the C ABI report an undecided nearest image as an error, after they have written the candidate the search kept. C++ and Python return that candidate. A Rust `match` on `Error` without a wildcard needs an arm for `UndecidedImage`.
-
-In C, C++, and Python, shifts now count along the edge that the caller gave. For a cell with a negative edge, do not combine this version with a linkcell older than 0.9.1: such a linkcell counts along the positive edge, and `filter_shifted` then drops valid pairs without an error.
+The Euclidean batches and the C ABI report an undecided nearest image as an error, after they have written the candidate the search kept. C++ and Python return that candidate.
 
 ### Fixed
 
