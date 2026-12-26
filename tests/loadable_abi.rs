@@ -736,8 +736,8 @@ fn points_on_a_face_wrap_into_the_half_open_cell() {
     ];
     let wrapped = lattice.wrap_points(&on_faces).unwrap();
     for (p, w) in on_faces.iter().zip(&wrapped) {
-        for axis in 0..3 {
-            assert!((0.0..10.0).contains(&w[axis]), "{p:?} wrapped to {w:?}");
+        for &x in w {
+            assert!((0.0..10.0).contains(&x), "{p:?} wrapped to {w:?}");
         }
     }
     assert_eq!(wrapped[0], [0.0, 0.0, 0.0]);
