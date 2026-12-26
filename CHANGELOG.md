@@ -24,6 +24,8 @@ The tests for a restricted cell, for reduced tilts, and for a tie are relative t
 
 The Euclidean batches and the C ABI report an undecided nearest image as an error, after they have written the candidate the search kept. C++ and Python return that candidate. A Rust `match` on `Error` without a wildcard needs an arm for `UndecidedImage`.
 
+In C, C++, and Python, shifts now count along the edge that the caller gave. For a cell with a negative edge, do not combine this version with a linkcell older than 0.9.1: such a linkcell counts along the positive edge, and `filter_shifted` then drops valid pairs without an error.
+
 ### Fixed
 
 The Pages workflow gives `pages: write` and `id-token: write` to the deploy job alone.
