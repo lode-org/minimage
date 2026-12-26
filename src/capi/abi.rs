@@ -785,16 +785,19 @@ impl Fold {
             landed = self.fractions(r);
         }
         // The subtraction rounds, so a point a rounding error below the
-        // lower face lands on the upper one. Take that one step back.
-        let over = [0, 1, 2].map(|i| landed[i] >= 1.0 && !below[i]);
+        // lower face lands on the upper one. Take that one step back. An
+        // axis that has just come back from below stays, unless the snap
+        // below can finish the step.
+        let over = [0, 1, 2].map(|i| landed[i] >= 1.0 && (self.straight[i] || !below[i]));
         if over.contains(&true) {
             r = self.less(r, over.map(|over| if over { 1.0 } else { 0.0 }));
             landed = self.fractions(r);
         }
         // Away from a zero origin the point beside a face can have no image
         // whose rounded fraction is in range: one is below the lower face
-        // and the next one on the upper. It is on the face to within
-        // rounding, so it goes to the lower one.
+        // and the next one on the upper. The steps above leave the one
+        // below, with the whole vector subtracted, so that only its
+        // rounding is left to take off.
         for i in 0..3 {
             if self.straight[i] && (landed[i] < 0.0 || landed[i] >= 1.0) {
                 r[i] = self.origin[i];
