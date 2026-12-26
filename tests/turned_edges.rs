@@ -443,6 +443,30 @@ fn ring_centroids_lie_in_the_callers_cell() {
 }
 
 #[test]
+fn a_ring_centroid_beside_a_face_is_inside() {
+    for (a, ox) in [(10.0, 0.0), (-10.0, 0.0), (10.1, 0.25), (-10.1, 0.25)] {
+        let mut cell = raw([[a, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 16.0]]);
+        (cell.ox, cell.oy, cell.oz) = (ox, 0.0, 0.0);
+        for n in -3..=3 {
+            let face = ox + f64::from(n) * a;
+            for x in [face, face.next_up(), face.next_down(), -1e-17, 1e-17] {
+                let (bead, mut out) = ([x, 1.0, 1.0], [0.0; 3]);
+                let rc =
+                    unsafe { minimage_ring_centroid(&cell, bead.as_ptr(), 1, 1, out.as_mut_ptr()) };
+                assert_eq!((rc, out[1], out[2]), (0, 1.0, 1.0));
+                let s = (out[0] - ox) / a;
+                assert!(
+                    (0.0..1.0).contains(&s),
+                    "a {a} origin {ox}: {x:e} gives {out:?}"
+                );
+                let whole = (out[0] - x) / a;
+                assert!((whole - whole.round()).abs() < 1e-14, "{x:e} gives {out:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_cell_from_vectors_shows_the_edge_its_shifts_count() {
     let h = [[-10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]];
     let mut cell = raw(h);

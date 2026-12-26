@@ -7,6 +7,7 @@
 //! linked-cell stencil stored.
 
 use crate::cell::Cell;
+use crate::primary::Primary;
 use crate::Error;
 
 /// Rows that survived [`filter_shifted`].
@@ -203,8 +204,11 @@ fn filter_runs(
 /// atom `a` is `xyz[b * atoms + a]`, with `atoms = xyz.len() / beads`.
 /// Each bead counts at its image nearest to bead 0
 /// ([`Cell::try_displacement_euclidean`]), for any cell shape. The mean
-/// then moves by whole lattice vectors into the primary cell, whose faces
-/// it can miss by rounding. A bead that is as near to bead 0 as to an image
+/// then moves by whole lattice vectors into the primary cell. Where a face
+/// is perpendicular to its axis, as every face of a box is, the range holds
+/// exactly: `(x - origin) / edge` in double precision is in `[0, 1)`, and a
+/// mean within rounding of the face goes to the lower one. A slanted face it
+/// can miss by rounding. A bead that is as near to bead 0 as to an image
 /// of bead 0 has no single image; the mean then follows the one the search
 /// picked.
 ///
@@ -234,6 +238,7 @@ pub fn ring_centroid(cell: &Cell, beads: usize, xyz: &[[f64; 3]]) -> Result<Vec<
     let atoms = xyz.len() / beads;
     let mut out = Vec::with_capacity(atoms);
     let inv = 1.0 / beads as f64;
+    let primary = Primary::of(cell);
     for (a, first) in xyz[..atoms].iter().enumerate() {
         let mut sum = [0.0; 3];
         for b in 1..beads {
@@ -243,7 +248,7 @@ pub fn ring_centroid(cell: &Cell, beads: usize, xyz: &[[f64; 3]]) -> Result<Vec<
             }
         }
         let mean = [0, 1, 2].map(|k| first[k] + sum[k] * inv);
-        out.push(cell.fold_position(mean));
+        out.push(primary.image(mean));
     }
     Ok(out)
 }

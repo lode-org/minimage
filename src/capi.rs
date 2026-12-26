@@ -2062,11 +2062,15 @@ pub unsafe extern "C" fn minimage_filter_shifted(
 /// `xyz` is bead-major `(beads * atoms, 3)`. Each bead counts at its image
 /// nearest to bead 0, for any cell shape, and `out` receives `atoms`
 /// positions inside the primary cell, which runs from the origin along the
-/// vectors of `simbox`, also along a negative edge. Returns `0` on success, or `1` on
-/// failure (`beads == 0`, `atoms == 0`, null pointer, integer overflow in
-/// `beads * atoms`, invalid `simbox`, or a nearest image that the rounding
-/// of the cell and of the positions leaves undecided). `out` is written on
-/// success only.
+/// vectors of `simbox`, also along a negative edge. Where a face is
+/// perpendicular to its axis, as every face of a box is, the range holds
+/// exactly for `(x - origin) / edge` in double precision, and a mean within
+/// rounding of the face goes to the lower one.
+///
+/// Returns `0` on success, or `1` on failure (`beads == 0`, `atoms == 0`,
+/// null pointer, integer overflow in `beads * atoms`, invalid `simbox`, or
+/// a nearest image that the rounding of the cell and of the positions
+/// leaves undecided). `out` is written on success only.
 ///
 /// # Safety
 ///
