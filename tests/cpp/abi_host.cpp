@@ -198,7 +198,8 @@ int main(int argc, char **argv) {
     if (info.orthorhombic) {
       for (const auto &row : folded) {
         for (std::size_t c = 0; c < 3; ++c) {
-          const double x = row[c] - origin[c];
+          const double sign = rows[4 * c] < 0.0 ? -1.0 : 1.0;
+          const double x = sign * (row[c] - origin[c]);
           CHECK(x >= 0.0 && x < info.rows[4 * c]);
         }
       }

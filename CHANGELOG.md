@@ -36,6 +36,8 @@ The face widths and the inverse of a strongly slanted cell keep their digits. Th
 
 The C calls count along the edges of the caller's `mi_cell`. A box is stored with positive edges, and for an `mi_cell` that the caller filled with a negative edge the shifts and fractions followed the stored edge: `minimage_filter_shifted` dropped valid pairs, `minimage_pairs_within_images` and `minimage_visit_pairs_within_images` returned a shift of the wrong sign, `minimage_fixed_many` and `minimage_fixed32_many` returned `1 - s` for `s`, and `minimage_ring_centroid` placed the centre in the neighbouring cell. A caller that turned these shifts itself has to stop doing so. A cell from `minimage_cell_from_*` has positive edges and keeps its results, as do Rust and Python, where a shift counts along the vectors that the `Cell` holds.
 
+`minimage_lattice_wrap_points` folds a point into the cell that the given vectors span. For a box with a negative edge it folded along the stored positive edge, so with `a = (-10, 0, 0)` the point `-0.5` inside the cell moved to `9.5`. A host that computes fractions from the positive edges in `minimage_lattice_info` now finds them in `(-1, 0]` for such an edge. A point exactly on the upper face now always moves to the lower one, which rounding prevented for some edges, such as 49, and a point inside the cell keeps its bits in a sheared cell and for a zero with a sign as well.
+
 `dist2_euclidean_pairs_warm` returns `Error::ImageShiftOverflow` for a shift that does not fit `i32`. It stored a clamped shift before, which named another image.
 
 The C ABI export test lists defined symbols with Apple `nm -gU` on

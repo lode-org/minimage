@@ -298,7 +298,9 @@ public:
                 "lattice_nearest_pairs");
   }
 
-  /// Wrap `n` packed points into the cell; `out` may be `points`.
+  /// Wrap `n` packed points into the cell; `out` may be `points`. The cell
+  /// spans the vectors that the lattice was built with, also along a
+  /// negative edge, which `info()` shows as positive.
   void wrap_points(const double *points, std::size_t n, double *out) const {
     const detail::State &state = live();
     state.check(detail::need(state.ops.lattice_wrap_points, "lattice_wrap_points")(raw_, points, n, out),
@@ -448,7 +450,8 @@ public:
   }
 
   /// A lattice from three edge lengths along x, y, z. A negative edge is
-  /// stored as its magnitude. Throws `Error` with
+  /// stored as its magnitude; only `Lattice::wrap_points` follows its
+  /// sign. Throws `Error` with
   /// `MINIMAGE_STATUS_BAD_CELL` for a zero or non-finite periodic edge.
   [[nodiscard]] Lattice
   diagonal(const std::array<double, 3> &edges,

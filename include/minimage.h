@@ -369,7 +369,9 @@ typedef struct minimage_lattice_info {
     /**
      * The stored lattice vectors a, b, c, row-major. An orthorhombic
      * lattice stores each periodic vector with a positive diagonal
-     * entry, whatever sign it was built with. The vector of an open
+     * entry, whatever sign it was built with;
+     * `minimage_lattice_wrap_points` still wraps along the vector as it
+     * was built. The vector of an open
      * axis is carried as given and never read.
      */
     double rows[9];
@@ -1113,8 +1115,10 @@ const char *minimage_last_error(void);
  * `edges` is three doubles. `periodic` is three `uint32_t`, nonzero for
  * a periodic axis, or null for all three periodic. `origin` is three
  * doubles, or null for zero. A negative edge is stored as its
- * magnitude: `-L` and `L` span one lattice. The edge of an open axis is
- * carried and never read.
+ * magnitude: `-L` and `L` span one lattice. Only
+ * `minimage_lattice_wrap_points` still follows the sign, because the two
+ * span different cells. The edge of an open axis is carried and never
+ * read.
  *
  * Returns `MINIMAGE_STATUS_OK` and writes a handle to `*out`, to be
  * released with `minimage_lattice_free`. On failure `*out` is null:
@@ -1308,6 +1312,10 @@ int32_t minimage_lattice_wrap_pairs(const struct minimage_lattice *lattice,
  * from the origin, is in `[0, 1)` to within rounding. A point already
  * inside is returned bit for bit, and the coordinate along an open axis
  * is never changed. `out` may be `points`.
+ *
+ * The vectors are those that the lattice was built with. With the edge
+ * `-L` along x, from an origin at zero, a wrapped point has x in
+ * `(-L, 0]`, although `minimage_lattice_info` shows the edge as `L`.
  *
  * Returns `MINIMAGE_STATUS_OK`, or `MINIMAGE_STATUS_NULL_POINTER`,
  * `MINIMAGE_STATUS_BAD_COUNT`, or `MINIMAGE_STATUS_BAD_OVERLAP` for a
