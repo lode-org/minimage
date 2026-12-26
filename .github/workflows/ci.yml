@@ -10,12 +10,14 @@ on:
       - 'ci/**'
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 # A new push to a pull request or a branch stops the run of its older commit.
+# Closing or merging a pull request stops its run too, and starts no job.
 # Every run on develop, main, release/* or a tag has a group of its own, so
 # none of those is stopped or dropped.
 concurrency:
@@ -33,6 +35,7 @@ concurrency:
 # Sibling checkouts: the sibling changes used here must land on those remotes first.
 jobs:
   fmt:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,6 +56,7 @@ jobs:
       - run: cargo fmt --check
 
   header-check:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -72,6 +76,7 @@ jobs:
       - run: scripts/regen-capi-headers.sh --check
 
   capi-symbols:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -91,6 +96,7 @@ jobs:
         run: bash scripts/check-capi-symbols.sh
 
   docs:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -124,6 +130,7 @@ jobs:
         run: for generator in scripts/build_*.py; do python3 "$generator" --check; done
 
   version:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -155,6 +162,7 @@ jobs:
           git diff --exit-code
 
   python:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -207,6 +215,7 @@ jobs:
           - name: serial
             flags: --no-default-features --features capi
     name: cargo (${{ matrix.os }}, ${{ matrix.crate.name }})
+    if: github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -274,6 +283,7 @@ jobs:
             require_syntax: msvc
             pkgconfig: false
     name: meson (${{ matrix.os }}, ${{ matrix.require_syntax }})
+    if: github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -351,6 +361,7 @@ jobs:
             -o -f "$prefix/lib/libminimage.dylib"
 
   cmake:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -397,6 +408,7 @@ jobs:
           ./find-build/find_mi
 
   isa-build:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -423,6 +435,7 @@ jobs:
           path: minimage/isa-audit-input
 
   isa-audit:
+    if: github.event.action != 'closed'
     needs: isa-build
     permissions:
       contents: read
