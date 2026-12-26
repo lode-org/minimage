@@ -241,6 +241,18 @@ impl Turned {
         v
     }
 
+    /// The caller's cell in that mirror: every edge points along its axis,
+    /// and the origin moves with it.
+    ///
+    /// # Safety
+    ///
+    /// `simbox` is a readable `mi_cell`.
+    unsafe fn mirrored_cell(self, simbox: *const mi_cell) -> Result<Cell, Error> {
+        let raw = unsafe { &*simbox };
+        let [a, b, c] = raw.columns().map(|v| self.mirror(v));
+        Cell::from_vectors(a, b, c, self.mirror([raw.ox, raw.oy, raw.oz]))
+    }
+
     /// Fixed-point fractions `s` along the stored edges, in place as `1 - s`
     /// along the caller's on each turned axis.
     fn fractions(self, rows: &mut [[u64; 3]]) {
@@ -2049,7 +2061,8 @@ pub unsafe extern "C" fn minimage_filter_shifted(
 ///
 /// `xyz` is bead-major `(beads * atoms, 3)`. Each bead counts at its image
 /// nearest to bead 0, for any cell shape, and `out` receives `atoms`
-/// positions inside the primary cell. Returns `0` on success, or `1` on
+/// positions inside the primary cell, which runs from the origin along the
+/// vectors of `simbox`, also along a negative edge. Returns `0` on success, or `1` on
 /// failure (`beads == 0`, `atoms == 0`, null pointer, integer overflow in
 /// `beads * atoms`, invalid `simbox`, or a nearest image that the rounding
 /// of the cell and of the positions leaves undecided). `out` is written on
@@ -2079,10 +2092,21 @@ pub unsafe extern "C" fn minimage_ring_centroid(
         None => return fail(Error::BufferSize),
     };
     let pts = unsafe { std::slice::from_raw_parts(xyz.cast::<[f64; 3]>(), n) };
-    match crate::ring_centroid(&cell, beads, pts) {
+    // SAFETY: `with_cell` read `simbox` to build `cell`.
+    let turned = unsafe { Turned::of(simbox, &cell) };
+    let rows = if turned.any() {
+        let mirrored: Vec<_> = pts.iter().map(|p| turned.mirror(*p)).collect();
+        // SAFETY: as above.
+        unsafe { turned.mirrored_cell(simbox) }
+            .and_then(|cell| crate::ring_centroid(&cell, beads, &mirrored))
+    } else {
+        crate::ring_centroid(&cell, beads, pts)
+    };
+    match rows {
         Ok(rows) => {
             unsafe {
                 for (k, p) in rows.iter().enumerate() {
+                    let p = turned.mirror(*p);
                     *out.add(3 * k) = p[0];
                     *out.add(3 * k + 1) = p[1];
                     *out.add(3 * k + 2) = p[2];

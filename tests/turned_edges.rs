@@ -7,7 +7,7 @@
 use minimage::{
     mi_cell, mi_image_pair, minimage_cell_from_vectors, minimage_dist2_fixed,
     minimage_dist2_fixed32, minimage_filter_shifted, minimage_fixed32_many, minimage_fixed_many,
-    minimage_pairs_within_images, minimage_visit_pairs_within_images,
+    minimage_pairs_within_images, minimage_ring_centroid, minimage_visit_pairs_within_images,
 };
 use std::ffi::{c_int, c_void};
 use std::ptr;
@@ -399,6 +399,45 @@ fn short_fractions_are_the_rounded_wide_ones() {
         for (w, s) in wide.iter().zip(&short) {
             let rounded = w.map(|x| (x.wrapping_add(1 << 31) >> 32) as u32);
             assert_eq!(*s, rounded, "signs {signs:03b}, wide {w:?}");
+        }
+    }
+}
+
+#[test]
+fn ring_centroids_lie_in_the_callers_cell() {
+    for h in cells() {
+        let cell = raw(h);
+        // Three beads per atom, spread over neighbouring cells.
+        let step = |b: usize| lattice(&h, [b as f64, -(b as f64), 2.0 * b as f64]);
+        let beads: Vec<[f64; 3]> = (0..3)
+            .flat_map(|b| ATOMS.map(|r| [0, 1, 2].map(|k| r[k] + 0.125 * b as f64 + step(b)[k])))
+            .collect();
+        let mut out = vec![[0.0; 3]; ATOMS.len()];
+        let rc = unsafe {
+            minimage_ring_centroid(
+                &cell,
+                beads.as_ptr().cast(),
+                3,
+                ATOMS.len(),
+                out.as_mut_ptr().cast(),
+            )
+        };
+        assert_eq!(rc, 0);
+        for (r, c) in ATOMS.iter().zip(&out) {
+            // `H` is lower triangular up to rounding, so back substitution
+            // gives the fractions.
+            let d = [0, 1, 2].map(|k| c[k] - ORIGIN[k]);
+            let sz = d[2] / h[2][2];
+            let sy = (d[1] - sz * h[2][1]) / h[1][1];
+            let sx = (d[0] - sz * h[2][0] - sy * h[1][0]) / h[0][0];
+            for s in [sx, sy, sz] {
+                assert!((-1e-9..1.0 + 1e-9).contains(&s), "{h:?} {c:?}");
+            }
+            let moved = [0, 1, 2].map(|k| c[k] - r[k] - 0.125);
+            let sz = (moved[2] / h[2][2]).round();
+            let sy = ((moved[1] - sz * h[2][1]) / h[1][1]).round();
+            let sx = ((moved[0] - sz * h[2][0] - sy * h[1][0]) / h[0][0]).round();
+            assert!(near(moved, lattice(&h, [sx, sy, sz])), "{h:?} {c:?}");
         }
     }
 }

@@ -1525,7 +1525,8 @@ int minimage_reduce_pairs(const int *pairs, size_t n, int *out, size_t *out_n);
  *
  * `xyz` is bead-major `(beads * atoms, 3)`. Each bead counts at its image
  * nearest to bead 0, for any cell shape, and `out` receives `atoms`
- * positions inside the primary cell. Returns `0` on success, or `1` on
+ * positions inside the primary cell, which runs from the origin along the
+ * vectors of `simbox`, also along a negative edge. Returns `0` on success, or `1` on
  * failure (`beads == 0`, `atoms == 0`, null pointer, integer overflow in
  * `beads * atoms`, invalid `simbox`, or a nearest image that the rounding
  * of the cell and of the positions leaves undecided). `out` is written on
