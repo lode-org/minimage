@@ -16,6 +16,10 @@ use crate::{dist2_ortho_diffs, reduce_pairs_packed, Cell, Error, PartialCell};
 ///
 /// Stores lattice vectors `a`, `b`, `c` (columns of `H`) and origin
 /// `(ox, oy, oz)` in consistent Cartesian length units.
+///
+/// A negative edge is allowed. Every integer shift and every fraction that
+/// a `minimage_*` call takes or returns counts along `a`, `b`, and `c` as
+/// they stand in this struct.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct mi_cell {
@@ -203,6 +207,68 @@ fn with_cell<R>(simbox: *const mi_cell, f: impl FnOnce(&Cell) -> R) -> Result<R,
         clear_in(st);
         Ok(out)
     })
+}
+
+/// Axes whose lattice vector [`Cell`] stores negated: a box counts along
+/// positive edges, whatever sign the caller gave. A C caller holds only
+/// the vectors of its own `mi_cell`, so shifts and fractions are counted
+/// along those on the way in and out.
+#[derive(Clone, Copy)]
+struct Turned([bool; 3]);
+
+impl Turned {
+    /// # Safety
+    ///
+    /// `simbox` is a readable `mi_cell`, and `cell` was built from it.
+    unsafe fn of(simbox: *const mi_cell, cell: &Cell) -> Self {
+        let given = unsafe { &*simbox }.columns();
+        let kept = cell.h();
+        Self([0, 1, 2].map(|k| (given[k][k] < 0.0) != (kept[k][k] < 0.0)))
+    }
+
+    fn any(self) -> bool {
+        self.0 != [false; 3]
+    }
+
+    /// `v` seen in a mirror across each turned axis of a box. A positive
+    /// edge there is the caller's negative edge here. A zero stays `+0.0`.
+    fn mirror(self, mut v: [f64; 3]) -> [f64; 3] {
+        for (x, turned) in v.iter_mut().zip(self.0) {
+            if turned {
+                *x = 0.0 - *x;
+            }
+        }
+        v
+    }
+
+    /// `pair` with its shift counted along the caller's vectors. In a half
+    /// list a self-image outside the positive half-space of those shifts
+    /// is replaced by its opposite.
+    fn image_pair(self, pair: crate::ImagePair, half: bool) -> Result<mi_image_pair, Error> {
+        let mut shift = pair.shift;
+        let mut d = pair.d;
+        if self.any() {
+            let negated = |s: i32| s.checked_neg().ok_or(Error::ImageShiftOverflow);
+            for (s, turned) in shift.iter_mut().zip(self.0) {
+                if turned {
+                    *s = negated(*s)?;
+                }
+            }
+            if half && pair.i == pair.j && !crate::images::positive_half_space(shift) {
+                for s in &mut shift {
+                    *s = negated(*s)?;
+                }
+                d = d.map(|x| 0.0 - x);
+            }
+        }
+        Ok(mi_image_pair {
+            i: pair.i,
+            j: pair.j,
+            shift,
+            d,
+            dist2: pair.dist2,
+        })
+    }
 }
 
 /// Thread-local last-error string from this thread's most recent `minimage_*`
@@ -1121,6 +1187,8 @@ pub unsafe extern "C" fn minimage_dist2_euclidean_pairs(
 /// of each pair's image from the previous call, zeros to start, updated
 /// in place. A pair whose stored image still lies in the Voronoi cell
 /// skips the search; its distance equals the full search to rounding.
+/// A box, which is a cell with right angles along x, y, and z, needs no
+/// stored shift and leaves `images` as it was.
 ///
 /// Returns as `minimage_dist2_euclidean_many` does, and `1` as well when a
 /// shift does not fit `int32_t`, which a far difference in a slanted cell
@@ -1193,6 +1261,7 @@ fn packed_fixed<'a>(ptr: *const u64, n: usize, what: &str) -> Result<&'a [[u64; 
 
 /// Fixed-point fractional coordinates of `n` packed positions: three
 /// `uint64_t` per position, each fraction as `round(s * 2^52) * 2^12`.
+/// `s` counts along the vectors of `simbox`, also along a negative edge.
 ///
 /// # Safety
 ///
@@ -1217,7 +1286,18 @@ pub unsafe extern "C" fn minimage_fixed_many(
         unsafe { slice::from_raw_parts_mut(out as *mut [u64; 3], n) }
     };
     match with_cell(simbox, |cell| {
-        crate::fixed::fixed_many(&cell.fold(), rs, out)
+        crate::fixed::fixed_many(&cell.fold(), rs, out);
+        // SAFETY: `with_cell` read `simbox` to build `cell`.
+        let turned = unsafe { Turned::of(simbox, cell) };
+        if turned.any() {
+            for row in out {
+                for (x, turned) in row.iter_mut().zip(turned.0) {
+                    if turned {
+                        *x = x.wrapping_neg();
+                    }
+                }
+            }
+        }
     }) {
         Ok(()) => 0,
         Err(e) => e,
@@ -1379,7 +1459,18 @@ pub unsafe extern "C" fn minimage_fixed32_many(
         unsafe { slice::from_raw_parts_mut(out as *mut [u32; 3], n) }
     };
     match with_cell(simbox, |cell| {
-        crate::fixed32::fixed32_many(&cell.fold(), rs, out)
+        crate::fixed32::fixed32_many(&cell.fold(), rs, out);
+        // SAFETY: `with_cell` read `simbox` to build `cell`.
+        let turned = unsafe { Turned::of(simbox, cell) };
+        if turned.any() {
+            for row in out {
+                for (x, turned) in row.iter_mut().zip(turned.0) {
+                    if turned {
+                        *x = x.wrapping_neg();
+                    }
+                }
+            }
+        }
     }) {
         Ok(()) => 0,
         Err(e) => e,
@@ -1870,6 +1961,9 @@ pub unsafe extern "C" fn minimage_dist2_euclidean_pbc(
 /// output buffer holds at least `n` entries. `out_vector` may be `NULL`;
 /// when non-null, it receives `q + H S - p` in cell length units.
 ///
+/// `H` holds the vectors of `simbox`, so a shift along a negative edge
+/// counts along that edge. Every `int32_t` shift is accepted.
+///
 /// Returns `0` on success, or `1` on failure (null required pointer,
 /// invalid `simbox`, or an atom index `>= n_atoms`).
 ///
@@ -1905,8 +1999,17 @@ pub unsafe extern "C" fn minimage_filter_shifted(
         Ok(c) => c,
         Err(e) => return e,
     };
-    let pts: Vec<[f64; 3]> =
+    let mut pts: Vec<[f64; 3]> =
         unsafe { std::slice::from_raw_parts(xyz.cast::<[f64; 3]>(), n_atoms).to_vec() };
+    // Mirrored atoms leave the shifts as they are, so none of them has to
+    // be negated: `-i32::MIN` does not exist.
+    // SAFETY: `with_cell` read `simbox` to build `cell`.
+    let turned = unsafe { Turned::of(simbox, &cell) };
+    if turned.any() {
+        for p in &mut pts {
+            *p = turned.mirror(*p);
+        }
+    }
     let ii = unsafe { std::slice::from_raw_parts(ii, n) };
     let jj = unsafe { std::slice::from_raw_parts(jj, n) };
     let shift_raw = unsafe { std::slice::from_raw_parts(shift, n.saturating_mul(3)) };
@@ -1934,6 +2037,7 @@ pub unsafe extern "C" fn minimage_filter_shifted(
         std::ptr::copy_nonoverlapping(out.dist2.as_ptr(), out_dist2, m);
         if want {
             for (k, v) in out.vector.iter().enumerate() {
+                let v = turned.mirror(*v);
                 *out_vector.add(3 * k) = v[0];
                 *out_vector.add(3 * k + 1) = v[1];
                 *out_vector.add(3 * k + 2) = v[2];
@@ -2079,6 +2183,50 @@ pub struct mi_image_pair {
     pub dist2: f64,
 }
 
+/// The image walk behind both C calls: `visit` gets each row with its
+/// shift counted along the vectors of `simbox`.
+///
+/// # Safety
+///
+/// `simbox`, `pbc`, `xyz`, and `n` are as
+/// [`minimage_visit_pairs_within_images`] states.
+unsafe fn walk_images(
+    simbox: *const mi_cell,
+    pbc: *const c_int,
+    xyz: *const f64,
+    n: usize,
+    cutoff: f64,
+    half: bool,
+    mut visit: impl FnMut(&mi_image_pair) -> ControlFlow<()>,
+) -> Result<usize, c_int> {
+    let pts = packed_triples(xyz, n, "null xyz")?;
+    let periodic = if pbc.is_null() {
+        [true, true, true]
+    } else {
+        let s = unsafe { [*pbc, *pbc.add(1), *pbc.add(2)] };
+        [s[0] != 0, s[1] != 0, s[2] != 0]
+    };
+    let cell = with_cell(simbox, |c| *c)?;
+    // SAFETY: `with_cell` read `simbox` to build `cell`.
+    let turned = unsafe { Turned::of(simbox, &cell) };
+    let mut refused = None;
+    let count =
+        crate::images::try_visit_pairs_within_images(&cell, periodic, pts, cutoff, half, |pair| {
+            match turned.image_pair(pair, half) {
+                Ok(row) => visit(&row),
+                Err(e) => {
+                    refused = Some(e);
+                    ControlFlow::Break(())
+                }
+            }
+        })
+        .map_err(fail)?;
+    match refused {
+        Some(e) => Err(fail(e)),
+        None => Ok(count),
+    }
+}
+
 /// Enumerate every periodic image of `n` points strictly inside `cutoff`.
 ///
 /// `pbc` is three ints (nonzero for a periodic axis) or `NULL` for
@@ -2116,62 +2264,35 @@ pub unsafe extern "C" fn minimage_pairs_within_images(
     if out_count.is_null() {
         return fail_msg("null out_count");
     }
-    let pts = match packed_triples(xyz, n, "null xyz") {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    let periodic = if pbc.is_null() {
-        [true, true, true]
-    } else {
-        let s = unsafe { [*pbc, *pbc.add(1), *pbc.add(2)] };
-        [s[0] != 0, s[1] != 0, s[2] != 0]
-    };
-    let cell = match with_cell(simbox, |c| *c) {
-        Ok(c) => c,
-        Err(e) => return e,
-    };
-    if out.is_null() {
-        match crate::visit_pairs_within_images(&cell, periodic, pts, cutoff, half != 0, |_| {}) {
-            Ok(count) => {
-                unsafe {
-                    *out_count = count;
-                }
-                clear_error();
-                0
+    // Rows are staged so that a short buffer stays untouched, as
+    // documented above.
+    let room = if out.is_null() { 0 } else { cap };
+    let mut rows = Vec::new();
+    let walked = unsafe {
+        walk_images(simbox, pbc, xyz, n, cutoff, half != 0, |row| {
+            if rows.len() < room {
+                rows.push(*row);
             }
-            Err(e) => fail(e),
+            ControlFlow::Continue(())
+        })
+    };
+    let count = match walked {
+        Ok(count) => count,
+        Err(e) => return e,
+    };
+    unsafe {
+        *out_count = count;
+    }
+    if !out.is_null() {
+        if count > cap {
+            return fail_msg("image pair buffer is shorter than the pair count");
         }
-    } else {
-        // Rows are staged so that a short buffer stays untouched, as
-        // documented above.
-        let mut rows = Vec::new();
-        match crate::visit_pairs_within_images(&cell, periodic, pts, cutoff, half != 0, |r| {
-            if rows.len() < cap {
-                rows.push(mi_image_pair {
-                    i: r.i,
-                    j: r.j,
-                    shift: r.shift,
-                    d: r.d,
-                    dist2: r.dist2,
-                });
-            }
-        }) {
-            Ok(count) => {
-                unsafe {
-                    *out_count = count;
-                }
-                if count > cap {
-                    return fail_msg("image pair buffer is shorter than the pair count");
-                }
-                unsafe {
-                    std::ptr::copy_nonoverlapping(rows.as_ptr(), out, count);
-                }
-                clear_error();
-                0
-            }
-            Err(e) => fail(e),
+        unsafe {
+            std::ptr::copy_nonoverlapping(rows.as_ptr(), out, count);
         }
     }
+    clear_error();
+    0
 }
 
 /// Callback invoked for each periodic image pair by
@@ -2223,56 +2344,23 @@ pub unsafe extern "C" fn minimage_visit_pairs_within_images(
     userdata: *mut std::ffi::c_void,
     out_count: *mut usize,
 ) -> c_int {
-    let pts = match packed_triples(xyz, n, "null xyz") {
-        Ok(v) => v,
+    let walked = unsafe {
+        walk_images(simbox, pbc, xyz, n, cutoff, half != 0, |row| match visit {
+            Some(cb) if cb(userdata, row) != 0 => ControlFlow::Break(()),
+            _ => ControlFlow::Continue(()),
+        })
+    };
+    let count = match walked {
+        Ok(count) => count,
         Err(e) => return e,
     };
-    let periodic = if pbc.is_null() {
-        [true, true, true]
-    } else {
-        let s = unsafe { [*pbc, *pbc.add(1), *pbc.add(2)] };
-        [s[0] != 0, s[1] != 0, s[2] != 0]
-    };
-    let cell = match with_cell(simbox, |c| *c) {
-        Ok(c) => c,
-        Err(e) => return e,
-    };
-    let res = match visit {
-        Some(cb) => crate::images::try_visit_pairs_within_images(
-            &cell,
-            periodic,
-            pts,
-            cutoff,
-            half != 0,
-            |r| {
-                let raw = mi_image_pair {
-                    i: r.i,
-                    j: r.j,
-                    shift: r.shift,
-                    d: r.d,
-                    dist2: r.dist2,
-                };
-                if unsafe { cb(userdata, &raw) } != 0 {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            },
-        ),
-        None => crate::visit_pairs_within_images(&cell, periodic, pts, cutoff, half != 0, |_| {}),
-    };
-    match res {
-        Ok(count) => {
-            if !out_count.is_null() {
-                unsafe {
-                    *out_count = count;
-                }
-            }
-            clear_error();
-            0
+    if !out_count.is_null() {
+        unsafe {
+            *out_count = count;
         }
-        Err(e) => fail(e),
     }
+    clear_error();
+    0
 }
 
 mod abi;
