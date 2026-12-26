@@ -123,7 +123,10 @@ The Python <code>Cell</code> shows only the vectors it was given. Its <code>a</c
 <code>filter_shifted</code> and <code>pairs_within_images</code>, the fractions of <code>fixed</code>
 and <code>fixed32</code>, and the cell that <code>ring_centroid</code> folds into all follow
 it: <code>Cell.ortho(-15, 10, 10)</code> has <code>a = [-15, 0, 0]</code>, and the shift
-<code>[1, 0, 0]</code> moves an atom by <code>-15</code> along x.
+<code>[1, 0, 0]</code> moves an atom by <code>-15</code> along x. linkcell counts the same way
+from 0.10.0 on. With an older linkcell imported, <code>filter_shifted</code> warns
+once for such a box, because it drops valid pairs whose shifts that
+linkcell counted.
 </p>
 
 <p>

@@ -88,7 +88,10 @@ The Python =Cell= shows only the vectors it was given. Its =a=, =b=,
 =filter_shifted= and =pairs_within_images=, the fractions of =fixed=
 and =fixed32=, and the cell that =ring_centroid= folds into all follow
 it: =Cell.ortho(-15, 10, 10)= has =a = [-15, 0, 0]=, and the shift
-=[1, 0, 0]= moves an atom by =-15= along x.
+=[1, 0, 0]= moves an atom by =-15= along x. linkcell counts the same way
+from 0.10.0 on. With an older linkcell imported, =filter_shifted= warns
+once for such a box, because it drops valid pairs whose shifts that
+linkcell counted.
 
 Two positions folded into the box are less than one length apart on
 every axis, so the wrap is two selects and the floor runs only past

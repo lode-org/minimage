@@ -8,6 +8,8 @@ Version 0.3.7 was never published. Its changes are part of this release.
 
 ### Added
 
+In Python, `filter_shifted` warns once when it gets a box with a negative edge while a linkcell older than 0.10.0 is imported: update both together, because the two count such shifts in opposite directions. minimage only looks at what is already imported.
+
 `wrap_many_from_ase` wraps one batch from the lattice rows with the bits of `Cell::from_ase` and `wrap_many`, without the face widths a short batch would pay for.
 
 The default build enables `rgsafemath` beside `capi`.

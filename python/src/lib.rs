@@ -1,6 +1,7 @@
 //! Thin Python bindings for [`minimage::Cell`].
 
 mod dlpack;
+mod linkcell;
 
 use minimage::{
     cutoff_exceeds_half_width as rust_cutoff_exceeds_half_width, dist2_euclidean_many,
@@ -1446,7 +1447,8 @@ fn dist2_ortho_diffs(
 /// `|xyz[j] + H shift - xyz[i]|^2` is not strictly below `cut2`.
 ///
 /// `shift` counts along `cell.a`, `cell.b`, and `cell.c`, also along a
-/// negative edge.
+/// negative edge. linkcell before 0.10.0 counts along the positive of such
+/// an edge, so a negative edge of a box warns once when it is imported.
 ///
 /// Returns a dictionary with keys `"i"`, `"j"`, `"shift"`, `"dist2"`, and
 /// `"vector"` (empty when `want_vector=False`).
@@ -1467,6 +1469,9 @@ fn filter_shifted(
     let jj = vec_u32(jj, "jj")?;
     let shift = i32_triples(shift, "shift")?;
     let (inner, turned) = (cell.inner, cell.turned);
+    if turned.any() {
+        linkcell::warn_if_older(py)?;
+    }
     let mut out = FilterOut::default();
     // Mirrored atoms leave the shifts as they are, so none of them has to
     // be negated: `-i32::MIN` does not exist.

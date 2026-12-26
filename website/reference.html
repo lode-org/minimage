@@ -898,7 +898,7 @@ Fallible functions return <code>Result&lt;_, Error&gt;</code> with variants
 
 <tr>
 <td class="org-left"><code>Error</code></td>
-<td class="org-left"><code>BadBox</code>, <code>BufferSize</code>, <code>Empty</code>, <code>UndecidedImage</code></td>
+<td class="org-left"><code>BadBox</code>, <code>BufferSize</code>, <code>Empty</code>, <code>UndecidedImage</code>, and more; non-exhaustive, so a <code>match</code> needs a wildcard arm</td>
 </tr>
 </tbody>
 </table>
@@ -1172,7 +1172,7 @@ is available.
 
 <tr>
 <td class="org-left"><code>filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)</code></td>
-<td class="org-left">Filter shifted candidate pairs below <code>cut2</code>; returns dict of <code>i, j, shift, dist2, vector</code></td>
+<td class="org-left">Filter shifted candidate pairs below <code>cut2</code>; returns dict of <code>i, j, shift, dist2, vector</code>. Warns once for a box with a negative edge beside an imported linkcell older than 0.10.0</td>
 </tr>
 
 <tr>
