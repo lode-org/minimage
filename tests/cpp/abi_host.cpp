@@ -155,7 +155,12 @@ int main(int argc, char **argv) {
     const std::array<double, 9> reported = {cell.ax, cell.ay, cell.az,
                                             cell.bx, cell.by, cell.bz,
                                             cell.cx, cell.cy, cell.cz};
-    CHECK(info.rows == reported);
+    // The direct cell keeps the caller's rows. The lattice reports the edges
+    // of a box as positive, and any other rows as given.
+    CHECK(reported == rows);
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+      CHECK(info.rows[k] == (info.orthorhombic ? std::fabs(rows[k]) : rows[k]));
+    }
     CHECK(info.origin == origin);
     if (info.orthorhombic) {
       CHECK(info.rows[0] > 0.0 && info.rows[4] > 0.0 && info.rows[8] > 0.0);

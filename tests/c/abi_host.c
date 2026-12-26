@@ -295,14 +295,18 @@ static void check_full(const double *rows, const char *name) {
     CHECK(info.periodic[0] == 1 && info.periodic[1] == 1);
     CHECK(info.periodic[2] == 1);
 
-    /* The direct cell, from the caller's rows: the library normalises it
-     * the same way, so both report one set of vectors. */
+    /* The direct cell keeps the caller's rows. The lattice reports the edges
+     * of a box as positive, and any other rows as given. */
     mi_cell cell;
     CHECK(direct.cell_from_vectors(rows, rows + 3, rows + 6, origin, &cell) ==
           0);
     const double reported[9] = {cell.ax, cell.ay, cell.az, cell.bx, cell.by,
                                 cell.bz, cell.cx, cell.cy, cell.cz};
-    CHECK(memcmp(reported, info.rows, sizeof reported) == 0);
+    CHECK(memcmp(reported, rows, sizeof reported) == 0);
+    for (size_t k = 0; k < 9; ++k) {
+        CHECK(info.rows[k] ==
+              (info.orthorhombic == 1 ? fabs(rows[k]) : rows[k]));
+    }
     if (info.orthorhombic == 1) {
         CHECK(info.rows[0] > 0.0 && info.rows[4] > 0.0 && info.rows[8] > 0.0);
         CHECK(info.widths[0] == info.rows[0]);
