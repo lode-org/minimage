@@ -719,33 +719,6 @@ impl Cell {
         s
     }
 
-    /// `r` less a whole number of each lattice vector, inside the cell to
-    /// within rounding. The shift is applied to the Cartesian position, so
-    /// the result is an image of `r` in a slanted cell too.
-    pub(crate) fn fold_position(&self, r: [f64; 3]) -> [f64; 3] {
-        let d = [
-            r[0] - self.origin[0],
-            r[1] - self.origin[1],
-            r[2] - self.origin[2],
-        ];
-        let n = if self.ortho {
-            let w = self.widths;
-            [d[0] / w[0], d[1] / w[1], d[2] / w[2]].map(f64::floor)
-        } else {
-            mul(self.hinv, d).map(f64::floor)
-        };
-        if n == [0.0; 3] {
-            return r;
-        }
-        [0, 1, 2].map(|k| {
-            let mut x = eft::Double::from(r[k]);
-            for (n, v) in n.iter().zip(self.h) {
-                x = x.plus_product(-n, v[k]);
-            }
-            x.round()
-        })
-    }
-
     /// Fixed-point fractional coordinates: the fraction of `r` along each
     /// lattice vector as `round(s * 2^52) * 2^12` on 64 bits.
     ///

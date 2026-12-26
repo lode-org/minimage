@@ -1,12 +1,14 @@
 //! A C caller counts shifts and fractions along the vectors it wrote into
-//! `mi_cell`. The engine stores a box with positive edges, so each call
-//! has to give the caller its own sign back.
+//! `mi_cell` or gave to a constructor. The engine stores a box with
+//! positive edges, so each call has to give the caller its own sign back.
 
 #![cfg(feature = "capi")]
 
 use minimage::{
-    mi_cell, mi_image_pair, minimage_cell_from_vectors, minimage_dist2_fixed,
-    minimage_dist2_fixed32, minimage_filter_shifted, minimage_fixed32_many, minimage_fixed_many,
+    mi_cell, mi_image_pair, minimage_cell_from_ase, minimage_cell_from_con,
+    minimage_cell_from_lammps, minimage_cell_from_lammps_bounds, minimage_cell_from_vectors,
+    minimage_cell_from_vesin, minimage_dist2_fixed, minimage_dist2_fixed32,
+    minimage_filter_shifted, minimage_fixed32_many, minimage_fixed_many,
     minimage_pairs_within_images, minimage_ring_centroid, minimage_visit_pairs_within_images,
 };
 use std::ffi::{c_int, c_void};
@@ -443,25 +445,131 @@ fn ring_centroids_lie_in_the_callers_cell() {
 }
 
 #[test]
-fn a_cell_from_vectors_shows_the_edge_its_shifts_count() {
-    let h = [[-10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]];
-    let mut cell = raw(h);
-    let rc = unsafe {
-        minimage_cell_from_vectors(
-            h[0].as_ptr(),
-            h[1].as_ptr(),
-            h[2].as_ptr(),
-            ORIGIN.as_ptr(),
-            &mut cell,
-        )
+fn a_ring_centroid_beside_a_face_is_inside() {
+    for (a, ox) in [(10.0, 0.0), (-10.0, 0.0), (10.1, 0.25), (-10.1, 0.25)] {
+        let mut cell = raw([[a, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 16.0]]);
+        (cell.ox, cell.oy, cell.oz) = (ox, 0.0, 0.0);
+        for n in -3..=3 {
+            let face = ox + f64::from(n) * a;
+            for x in [face, face.next_up(), face.next_down(), -1e-17, 1e-17] {
+                let (bead, mut out) = ([x, 1.0, 1.0], [0.0; 3]);
+                let rc =
+                    unsafe { minimage_ring_centroid(&cell, bead.as_ptr(), 1, 1, out.as_mut_ptr()) };
+                assert_eq!((rc, out[1], out[2]), (0, 1.0, 1.0));
+                let s = (out[0] - ox) / a;
+                assert!(
+                    (0.0..1.0).contains(&s),
+                    "a {a} origin {ox}: {x:e} gives {out:?}"
+                );
+                let whole = (out[0] - x) / a;
+                assert!((whole - whole.round()).abs() < 1e-14, "{x:e} gives {out:?}");
+            }
+        }
+    }
+}
+
+/// Each constructor that takes rows, called with `h` and [`ORIGIN`]. The
+/// two for a dump take a lower triangular cell only.
+fn constructed(h: Rows) -> Vec<(&'static str, mi_cell)> {
+    let flat: [f64; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(|k| h[k / 3][k % 3]);
+    let mut all = Vec::new();
+    let mut add = |name, origin: [f64; 3], call: &dyn Fn(*mut mi_cell) -> c_int| {
+        let mut cell = raw([[0.0; 3]; 3]);
+        assert_eq!(call(&mut cell), 0, "{name} {h:?}");
+        assert_eq!([cell.ox, cell.oy, cell.oz], origin, "{name}");
+        (cell.ox, cell.oy, cell.oz) = (ORIGIN[0], ORIGIN[1], ORIGIN[2]);
+        all.push((name, cell));
     };
-    assert_eq!((rc, cell.ax), (0, 10.0));
+    unsafe {
+        let [a, b, c] = [0, 1, 2].map(|k| h[k].as_ptr());
+        add("vectors", ORIGIN, &|out| {
+            minimage_cell_from_vectors(a, b, c, ORIGIN.as_ptr(), out)
+        });
+        let rows = flat.as_ptr();
+        add("ase", ORIGIN, &|out| {
+            minimage_cell_from_ase(rows, ORIGIN.as_ptr(), out)
+        });
+        add("con", [0.0; 3], &|out| minimage_cell_from_con(rows, out));
+        add("vesin", [0.0; 3], &|out| {
+            minimage_cell_from_vesin(rows, out)
+        });
+    }
+    if [h[0][1], h[0][2], h[1][2]] == [0.0; 3] {
+        let (xy, xz, yz) = (h[1][0], h[2][0], h[2][1]);
+        // The bounds of a dump enclose the tilts.
+        let low = [xy.min(xz).min(xy + xz).min(0.0), yz.min(0.0), 0.0];
+        let high = [xy.max(xz).max(xy + xz).max(0.0), yz.max(0.0), 0.0];
+        let lo = [0, 1, 2].map(|k| ORIGIN[k] + low[k]);
+        let span = [0, 1, 2].map(|k| h[k][k] + high[k] - low[k]);
+        let hi = [0, 1, 2].map(|k| lo[k] + span[k]);
+        let close = |cell: &mut mi_cell| {
+            // The spans round, so the edges come back to within that.
+            for (x, want) in [
+                (&mut cell.ax, h[0][0]),
+                (&mut cell.by, h[1][1]),
+                (&mut cell.cz, h[2][2]),
+            ] {
+                assert!((*x - want).abs() < 1e-13, "{h:?}: {x} for {want}");
+                *x = want;
+            }
+            for (x, want) in [(&mut cell.ox, ORIGIN[0]), (&mut cell.oy, ORIGIN[1])] {
+                assert!((*x - want).abs() < 1e-13);
+                *x = want;
+            }
+        };
+        add("lammps", ORIGIN, &|out| {
+            let rc = minimage_cell_from_lammps(
+                lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], xy, xz, yz, out,
+            );
+            close(unsafe { &mut *out });
+            rc
+        });
+        add("lammps_bounds", ORIGIN, &|out| {
+            let rc = minimage_cell_from_lammps_bounds(
+                span[0], span[1], span[2], xy, xz, yz, lo[0], lo[1], lo[2], out,
+            );
+            close(unsafe { &mut *out });
+            rc
+        });
+    }
+    all
+}
+
+#[test]
+fn a_constructor_keeps_the_callers_vectors() {
+    for h in cells() {
+        let by_hand = raw(h);
+        let cells = constructed(h);
+        assert_eq!(cells.len(), if h[0][1] == 0.0 { 6 } else { 4 });
+        for (name, cell) in cells {
+            // `==` takes -0.0 for 0.0, which a constructor may write.
+            assert_eq!(
+                [cell.ax, cell.ay, cell.az, cell.bx, cell.by, cell.bz, cell.cx, cell.cy, cell.cz],
+                [
+                    by_hand.ax, by_hand.ay, by_hand.az, by_hand.bx, by_hand.by, by_hand.bz,
+                    by_hand.cx, by_hand.cy, by_hand.cz
+                ],
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn shifts_of_a_constructed_cell_fit_the_callers_rows() {
     let xyz = [[-0.5, 5.0, 5.0], [-9.5, 5.0, 5.0]];
-    let kept = filter(&cell, &xyz, &[[-1, 0, 0], [1, 0, 0]], 4.0);
-    assert_eq!((kept.shift, kept.dist2), (vec![[1, 0, 0]], vec![1.0]));
-    let rows = image_pairs(&cell, &xyz, 2.0, true);
-    assert_eq!(
-        (rows.len(), rows[0].shift, rows[0].d[0]),
-        (1, [1, 0, 0], -1.0)
-    );
+    let h = [[-10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]];
+    for (name, cell) in constructed(h) {
+        let kept = filter(&cell, &xyz, &[[-1, 0, 0], [1, 0, 0]], 4.0);
+        assert_eq!(
+            (kept.shift, kept.dist2),
+            (vec![[-1, 0, 0]], vec![1.0]),
+            "{name}"
+        );
+        let rows = image_pairs(&cell, &xyz, 2.0, true);
+        assert_eq!(rows.len(), 1, "{name}");
+        let t = lattice(&h, rows[0].shift.map(f64::from));
+        assert_eq!(rows[0].d, [0, 1, 2].map(|k| xyz[0][k] - xyz[1][k] - t[k]));
+        assert_eq!(rows[0].dist2, 1.0, "{name}");
+    }
 }
