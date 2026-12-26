@@ -855,12 +855,19 @@ fn a_face_wraps_into_the_cell_from_any_origin() {
                 }
                 let wrapped = lattice.wrap_points(&ps).unwrap();
                 for (p, w) in ps.iter().zip(&wrapped) {
+                    let from = fractions(&rows, ALL, *origin, *p);
+                    let to = fractions(&rows, ALL, *origin, *w);
+                    for k in 0..3 {
+                        let moved = from[k] - to[k];
+                        assert!(
+                            (moved - moved.round()).abs() < 1e-12,
+                            "{rows:?} {origin:?}: {p:?} {w:?}"
+                        );
+                    }
                     // Only the c face of the sheared cell is flat.
                     for k in if tilt == 0.0 { 0..3 } else { 2..3 } {
                         let s = (w[k] - origin[k]) / rows[k][k];
                         assert!((0.0..1.0).contains(&s), "{rows:?} {origin:?}: {p:?} {w:?}");
-                        let moved = (p[k] - w[k]) / edge;
-                        assert!((moved - moved.round()).abs() < 1e-13, "{p:?} {w:?}");
                     }
                 }
                 if tilt == 0.0 {
