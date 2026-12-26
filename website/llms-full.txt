@@ -349,7 +349,10 @@ call wrote) before applying an integer shift; a hand-filled =mi_cell=
 with a negative diagonal edge is read as the positive one. A sheared
 cell keeps the vectors it was given, whatever their signs or
 handedness, because its wrap goes through =H= and its inverse and has
-no separate width to disagree with. A zero, infinite, or NaN edge on a
+no separate width to disagree with. A lattice handle of the loadable C
+ABI stores positive edges in the same way, and =minimage_lattice_wrap_points=
+still folds into the cell that the given vectors span: =(-L, 0]= for an
+edge =-L= from an origin at zero. A zero, infinite, or NaN edge on a
 periodic axis is =Error::BadBox=.
 Two positions folded into the box are less than one length apart on
 every axis, so the wrap is two selects and the floor runs only past
