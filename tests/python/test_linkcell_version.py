@@ -5,8 +5,13 @@ The warning comes once per process, so each case runs in its own.
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
+
+# `python -c` puts its working directory first on the path. From the checkout it
+# would import the source folder `minimage`, which has no built module.
+HERE = Path(__file__).parent
 
 SCRIPT = """
 import sys, types, warnings
@@ -27,7 +32,7 @@ with warnings.catch_warnings(record=True) as seen:
 
 def run(body):
     lines = "".join(f"    {line}\n" for line in body.splitlines())
-    done = subprocess.run([sys.executable, "-c", SCRIPT + lines], capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-c", SCRIPT + lines], cwd=HERE, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
 
 
