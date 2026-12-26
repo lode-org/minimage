@@ -248,9 +248,11 @@ reference and the how-to for the layouts, the codes, and the thread rules.
   checks Smith's half-altitude bound and falls back to the Selling
   superbasis slicer for exact Voronoi nearest images. Where the rounding
   of a strongly slanted cell or of a very long difference leaves the
-  nearest image undecided, it gives NaN in Rust
-  (`try_displacement_euclidean` gives an error) and an error in C, C++,
-  and Python.
+  nearest image undecided, `displacement_euclidean` keeps the finite
+  candidate the search kept, or NaN when no candidate is finite.
+  The C ABI writes that candidate and returns a nonzero status.
+  C++ and Python return the candidate.
+  `try_displacement_euclidean` returns `Error::UndecidedImage`.
 - **N-dimensional features**: `PeriodicSpace` assigns a positive
   period or `None` to each independent feature axis. It wraps points into
   `[0, L)`, differences into `[-L/2, L/2)`, handles contiguous row-major
@@ -496,9 +498,9 @@ evaluates each reduced vector from =H= with error-free sums and products
 whether the image it found is the nearest one for every cell and every
 pair of positions that round to the given doubles. When it is not, the
 input does not decide the nearest image. =displacement_euclidean= then
-returns NaN, =try_displacement_euclidean= and the batches return
-=Error::UndecidedImage=, the C entry points fail, and C++ and Python
-raise.
+keeps the candidate the search kept, =try_displacement_euclidean= and
+the batches return =Error::UndecidedImage=, and the C entry points fail
+after writing that candidate. C++ and Python return the candidate.
 
 Such a query takes about 0.35 microseconds, and the first one on a cell
 2 to 3 microseconds. Vectors that are reduced before they are rounded
@@ -708,8 +710,8 @@ the CPU.
   Euclidean batches and in =ring_centroid=. Once constructed, the other
   per-pair methods on =Cell= and =PartialCell= return no error
   (=dist2_shifted_indexed= panics on an out-of-bounds index, and
-  =displacement_euclidean= and =dist2_euclidean= give NaN for an
-  undecided image).
+  =displacement_euclidean= and =dist2_euclidean= keep the candidate of
+  an undecided image).
   =wrap_ortho_half_strict= returns NaN, without panicking, for a
   non-finite component or a non-finite or non-positive length.
 - **C ABI (=minimage_*=)**: every =int=-returning function returns =0= on
@@ -1296,7 +1298,7 @@ returned as =MINIMAGE_STATUS_PANIC=.
 | =MINIMAGE_STATUS_BAD_CELL= | 2 | Zero, infinite, or NaN periodic edge, dependent periodic vectors, or non-finite origin |
 | =MINIMAGE_STATUS_UNSUPPORTED= | 3 | The matching capability is zero; nothing was written |
 | =MINIMAGE_STATUS_INCOMPATIBLE= | 4 | Another major version or layout revision |
-| =MINIMAGE_STATUS_UNDECIDED= | 5 | The rounding of the inputs leaves the nearest image of some row undecided; those rows are NaN and the others are written (minor version 1) |
+| =MINIMAGE_STATUS_UNDECIDED= | 5 | The rounding of the inputs leaves the nearest image of some row undecided; every row is written and an undecided row keeps its candidate (minor version 1) |
 | =MINIMAGE_STATUS_NULL_POINTER= | -1 | A required pointer is null |
 | =MINIMAGE_STATUS_BAD_SIZE= | -2 | A struct's =size= is smaller than the =size= member |
 | =MINIMAGE_STATUS_BAD_COUNT= | -3 | A row count whose buffer would not fit in the address space |
@@ -1431,10 +1433,10 @@ half-box tie keeps the engine wrap =s - floor(s + 1/2)=, as
 =PartialCell= is a =Cell= and returns its displacement bit for bit.
 
 Where the rounding of the cell and of the positions leaves the nearest
-image undecided, =displacement_euclidean= and =dist2_euclidean= return
-NaN and =try_displacement_euclidean= returns =Error::UndecidedImage=. A
-batch returns that error too, after it has written every row; the
-undecided rows are NaN. It takes a slant above 1024 or a difference of
+image undecided, =displacement_euclidean= and =dist2_euclidean= keep the
+candidate the search kept and =try_displacement_euclidean= returns
+=Error::UndecidedImage=. A batch returns that error too, after it has
+written every row; an undecided row keeps that candidate. It takes a slant above 1024 or a difference of
 hundreds of cells
 ([[file:explanation.org][Slanted cells and undecided images]]).
 

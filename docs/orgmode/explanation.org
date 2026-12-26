@@ -220,9 +220,9 @@ evaluates each reduced vector from =H= with error-free sums and products
 whether the image it found is the nearest one for every cell and every
 pair of positions that round to the given doubles. When it is not, the
 input does not decide the nearest image. =displacement_euclidean= then
-returns NaN, =try_displacement_euclidean= and the batches return
-=Error::UndecidedImage=, the C entry points fail, and C++ and Python
-raise.
+keeps the candidate the search kept, =try_displacement_euclidean= and
+the batches return =Error::UndecidedImage=, and the C entry points fail
+after writing that candidate. C++ and Python return the candidate.
 
 Such a query takes about 0.35 microseconds, and the first one on a cell
 2 to 3 microseconds. Vectors that are reduced before they are rounded
@@ -432,8 +432,8 @@ the CPU.
   Euclidean batches and in =ring_centroid=. Once constructed, the other
   per-pair methods on =Cell= and =PartialCell= return no error
   (=dist2_shifted_indexed= panics on an out-of-bounds index, and
-  =displacement_euclidean= and =dist2_euclidean= give NaN for an
-  undecided image).
+  =displacement_euclidean= and =dist2_euclidean= keep the candidate of
+  an undecided image).
   =wrap_ortho_half_strict= returns NaN, without panicking, for a
   non-finite component or a non-finite or non-positive length.
 - **C ABI (=minimage_*=)**: every =int=-returning function returns =0= on
