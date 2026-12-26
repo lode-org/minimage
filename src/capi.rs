@@ -65,10 +65,10 @@ impl mi_cell {
     }
 
     fn from_cell(cell: &Cell) -> Self {
-        let a = cell.a();
-        let b = cell.b();
-        let c = cell.c();
-        let o = cell.origin();
+        Self::from_columns(cell.h(), cell.origin())
+    }
+
+    fn from_columns([a, b, c]: [[f64; 3]; 3], o: [f64; 3]) -> Self {
         Self {
             ax: a[0],
             ay: a[1],
@@ -221,7 +221,10 @@ impl Turned {
     ///
     /// `simbox` is a readable `mi_cell`, and `cell` was built from it.
     unsafe fn of(simbox: *const mi_cell, cell: &Cell) -> Self {
-        let given = unsafe { &*simbox }.columns();
+        Self::between(unsafe { &*simbox }.columns(), cell)
+    }
+
+    fn between(given: [[f64; 3]; 3], cell: &Cell) -> Self {
         let kept = cell.h();
         Self([0, 1, 2].map(|k| (given[k][k] < 0.0) != (kept[k][k] < 0.0)))
     }
@@ -612,7 +615,7 @@ pub unsafe extern "C" fn minimage_nd_aabb_min_dist2(
     }
 }
 
-fn write_cell(cell: Result<Cell, Error>, out: *mut mi_cell) -> c_int {
+fn write_cell(cell: Result<mi_cell, Error>, out: *mut mi_cell) -> c_int {
     if out.is_null() {
         return fail_msg("null cell output");
     }
@@ -621,7 +624,7 @@ fn write_cell(cell: Result<Cell, Error>, out: *mut mi_cell) -> c_int {
             clear_error();
             // SAFETY: `out` is a valid `mi_cell`.
             unsafe {
-                *out = mi_cell::from_cell(&c);
+                *out = c;
             }
             0
         }
@@ -629,8 +632,27 @@ fn write_cell(cell: Result<Cell, Error>, out: *mut mi_cell) -> c_int {
     }
 }
 
+/// Fill `out` along the caller's `rows`, also where [`Cell`] stores a box
+/// with the opposite edge.
+fn write_rows(rows: [[f64; 3]; 3], origin: [f64; 3], out: *mut mi_cell) -> c_int {
+    let [a, b, c] = rows;
+    let cell = Cell::from_vectors(a, b, c, origin).map(|cell| {
+        let mut kept = cell.h();
+        for (row, turned) in kept.iter_mut().zip(Turned::between(rows, &cell).0) {
+            if turned {
+                *row = row.map(|x| 0.0 - x);
+            }
+        }
+        mi_cell::from_columns(kept, origin)
+    });
+    write_cell(cell, out)
+}
+
 /// Fill `out` from lattice vectors `a`, `b`, `c` and `origin`, all in
 /// consistent length units.
+///
+/// `out` holds the vectors as given, also a negative edge of a box, so the
+/// shifts and fractions of the other calls count along them.
 ///
 /// Returns `0` on success, or `1` on failure (null pointer or singular
 /// / non-finite cell; inspect `minimage_last_error()` on this thread).
@@ -655,13 +677,19 @@ pub unsafe extern "C" fn minimage_cell_from_vectors(
     let b = unsafe { [*b, *b.add(1), *b.add(2)] };
     let c = unsafe { [*c, *c.add(1), *c.add(2)] };
     let origin = unsafe { [*origin, *origin.add(1), *origin.add(2)] };
-    write_cell(Cell::from_vectors(a, b, c, origin), out)
+    write_rows([a, b, c], origin, out)
 }
 
 /// Fill `out` from LAMMPS dump-bound coordinates `xlo xhi ylo yhi zlo zhi`
 /// and tilt factors `xy, xz, yz` in consistent length units.
 ///
 /// Expects tilt-padded dump bounds (`xlo_bound, xhi_bound, ...`).
+///
+/// `out` holds `a = (lx, 0, 0)`, `b = (xy, ly, 0)`, and `c = (xz, yz, lz)`,
+/// where `lx` and `ly` are the spans less the padding for the tilts. A
+/// negative length stays negative, and the shifts and fractions of the
+/// other calls count along these vectors.
+///
 /// Returns `0` on success, or `1` on failure (`out == NULL` or singular
 /// / non-finite cell; inspect `minimage_last_error()` on this thread).
 #[allow(clippy::too_many_arguments)]
@@ -680,11 +708,16 @@ pub extern "C" fn minimage_cell_from_lammps(
 ) -> c_int {
     let (h, origin) =
         crate::cell::dump_bounds_to_h(xhi - xlo, yhi - ylo, zhi - zlo, xy, xz, yz, xlo, ylo, zlo);
-    write_cell(Cell::from_vectors(h[0], h[1], h[2], origin), out)
+    write_rows(h, origin, out)
 }
 
 /// Fill `out` from LAMMPS dump bound spans, tilts, and bound origins,
 /// all in consistent length units.
+///
+/// `out` holds `a = (lx, 0, 0)`, `b = (xy, ly, 0)`, and `c = (xz, yz, lz)`,
+/// where `lx` and `ly` are the spans less the padding for the tilts. A
+/// negative length stays negative, and the shifts and fractions of the
+/// other calls count along these vectors.
 ///
 /// Returns `0` on success, or `1` on failure (`out == NULL` or singular
 /// / non-finite cell; inspect `minimage_last_error()` on this thread).
@@ -703,11 +736,14 @@ pub extern "C" fn minimage_cell_from_lammps_bounds(
 ) -> c_int {
     let (h, origin) =
         crate::cell::dump_bounds_to_h(xspan, yspan, zspan, xy, xz, yz, xlo_b, ylo_b, zlo_b);
-    write_cell(Cell::from_vectors(h[0], h[1], h[2], origin), out)
+    write_rows(h, origin, out)
 }
 
 /// Fill `out` from an ASE-style row-major 3x3 cell (`[a, b, c]`) in
 /// consistent length units. `origin` defaults to zero when `NULL`.
+///
+/// `out` holds the rows as given, also a negative edge of a box, so the
+/// shifts and fractions of the other calls count along them.
 ///
 /// Returns `0` on success, or `1` on failure (null `rows`/`out` or
 /// singular / non-finite cell).
@@ -733,17 +769,17 @@ pub unsafe extern "C" fn minimage_cell_from_ase(
             [*rows.add(6), *rows.add(7), *rows.add(8)],
         ]
     };
-    let cell = if origin.is_null() {
-        Cell::from_vectors(rows[0], rows[1], rows[2], [0.0, 0.0, 0.0])
+    let origin = if origin.is_null() {
+        [0.0; 3]
     } else {
-        let origin = unsafe { [*origin, *origin.add(1), *origin.add(2)] };
-        Cell::from_vectors(rows[0], rows[1], rows[2], origin)
+        unsafe { [*origin, *origin.add(1), *origin.add(2)] }
     };
-    write_cell(cell, out)
+    write_rows(rows, origin, out)
 }
 
 /// Fill `out` from a CON 3x3 lattice (rows `a`, `b`, `c`) with origin
-/// defaulting to zero.
+/// defaulting to zero. The rows are kept as `minimage_cell_from_ase` keeps
+/// them.
 ///
 /// Returns `0` on success, or `1` on failure.
 ///
@@ -758,6 +794,10 @@ pub unsafe extern "C" fn minimage_cell_from_con(rows: *const f64, out: *mut mi_c
 /// Fill `out` from CON lengths (`boxl` in length units) and
 /// crystallographic angles (`angles_deg` `[alpha, beta, gamma]` in
 /// degrees). Origin defaults to zero.
+///
+/// The lengths and angles leave the orientation open. `out` holds `a` along
+/// x and `b` in the xy plane, so the shifts and fractions of the other calls
+/// count along these vectors and not along those of a rotated cell.
 ///
 /// Returns `0` on success, or `1` on failure (null pointer, non-positive
 /// length, or degenerate angles).
@@ -780,7 +820,8 @@ pub unsafe extern "C" fn minimage_cell_from_con_box(
     write_cell(
         Cell::from_con_box(boxl, angles)
             .map(|c| Cell::from_vectors(c.a(), c.b(), c.c(), c.origin()))
-            .and_then(|r| r),
+            .and_then(|r| r)
+            .map(|c| mi_cell::from_cell(&c)),
         out,
     )
 }
@@ -834,7 +875,8 @@ pub unsafe extern "C" fn minimage_cell_from_con_box_exact(
     write_cell(
         Cell::from_con_box_exact(boxl, angles)
             .map(|c| Cell::from_vectors(c.a(), c.b(), c.c(), c.origin()))
-            .and_then(|r| r),
+            .and_then(|r| r)
+            .map(|c| mi_cell::from_cell(&c)),
         out,
     )
 }
@@ -865,7 +907,8 @@ pub unsafe extern "C" fn minimage_unique_image_radius(
 }
 
 /// Fill `out` from a vesin 3x3 box (rows `a`, `b`, `c`) with origin
-/// defaulting to zero.
+/// defaulting to zero. The rows are kept as `minimage_cell_from_ase` keeps
+/// them.
 ///
 /// Returns `0` on success, or `1` on failure.
 ///

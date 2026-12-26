@@ -578,6 +578,9 @@ int32_t minimage_capabilities(struct minimage_caps *out);
  * Fill `out` from an ASE-style row-major 3x3 cell (`[a, b, c]`) in
  * consistent length units. `origin` defaults to zero when `NULL`.
  *
+ * `out` holds the rows as given, also a negative edge of a box, so the
+ * shifts and fractions of the other calls count along them.
+ *
  * Returns `0` on success, or `1` on failure (null `rows`/`out` or
  * singular / non-finite cell).
  *
@@ -592,7 +595,8 @@ int minimage_cell_from_ase(const double *rows,
 
 /**
  * Fill `out` from a CON 3x3 lattice (rows `a`, `b`, `c`) with origin
- * defaulting to zero.
+ * defaulting to zero. The rows are kept as `minimage_cell_from_ase` keeps
+ * them.
  *
  * Returns `0` on success, or `1` on failure.
  *
@@ -606,6 +610,10 @@ int minimage_cell_from_con(const double *rows, struct mi_cell *out);
  * Fill `out` from CON lengths (`boxl` in length units) and
  * crystallographic angles (`angles_deg` `[alpha, beta, gamma]` in
  * degrees). Origin defaults to zero.
+ *
+ * The lengths and angles leave the orientation open. `out` holds `a` along
+ * x and `b` in the xy plane, so the shifts and fractions of the other calls
+ * count along these vectors and not along those of a rotated cell.
  *
  * Returns `0` on success, or `1` on failure (null pointer, non-positive
  * length, or degenerate angles).
@@ -640,6 +648,12 @@ int minimage_cell_from_con_box_exact(const double *boxl,
  * and tilt factors `xy, xz, yz` in consistent length units.
  *
  * Expects tilt-padded dump bounds (`xlo_bound, xhi_bound, ...`).
+ *
+ * `out` holds `a = (lx, 0, 0)`, `b = (xy, ly, 0)`, and `c = (xz, yz, lz)`,
+ * where `lx` and `ly` are the spans less the padding for the tilts. A
+ * negative length stays negative, and the shifts and fractions of the
+ * other calls count along these vectors.
+ *
  * Returns `0` on success, or `1` on failure (`out == NULL` or singular
  * / non-finite cell; inspect `minimage_last_error()` on this thread).
  */
@@ -657,6 +671,11 @@ int minimage_cell_from_lammps(double xlo,
 /**
  * Fill `out` from LAMMPS dump bound spans, tilts, and bound origins,
  * all in consistent length units.
+ *
+ * `out` holds `a = (lx, 0, 0)`, `b = (xy, ly, 0)`, and `c = (xz, yz, lz)`,
+ * where `lx` and `ly` are the spans less the padding for the tilts. A
+ * negative length stays negative, and the shifts and fractions of the
+ * other calls count along these vectors.
  *
  * Returns `0` on success, or `1` on failure (`out == NULL` or singular
  * / non-finite cell; inspect `minimage_last_error()` on this thread).
@@ -676,6 +695,9 @@ int minimage_cell_from_lammps_bounds(double xspan,
  * Fill `out` from lattice vectors `a`, `b`, `c` and `origin`, all in
  * consistent length units.
  *
+ * `out` holds the vectors as given, also a negative edge of a box, so the
+ * shifts and fractions of the other calls count along them.
+ *
  * Returns `0` on success, or `1` on failure (null pointer or singular
  * / non-finite cell; inspect `minimage_last_error()` on this thread).
  *
@@ -692,7 +714,8 @@ int minimage_cell_from_vectors(const double *a,
 
 /**
  * Fill `out` from a vesin 3x3 box (rows `a`, `b`, `c`) with origin
- * defaulting to zero.
+ * defaulting to zero. The rows are kept as `minimage_cell_from_ase` keeps
+ * them.
  *
  * Returns `0` on success, or `1` on failure.
  *
