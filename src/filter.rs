@@ -32,7 +32,9 @@ pub struct FilterOut {
 /// `xyz` holds positions in arbitrary consistent length units, `cut2` is
 /// the squared cutoff in those units squared, and `want_vector` controls
 /// whether `out.vector` is populated with `q + H S - p` (defaults to
-/// empty when `false`). `ii`, `jj`, and `shift` must share the same
+/// empty when `false`). `S` counts along [`Cell::a`], [`Cell::b`], and
+/// [`Cell::c`], which a box built from a negative edge stores positive.
+/// `ii`, `jj`, and `shift` must share the same
 /// length. `out` is cleared and filled while preserving its allocated
 /// capacity.
 ///

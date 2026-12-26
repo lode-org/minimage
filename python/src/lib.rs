@@ -1302,6 +1302,9 @@ fn dist2_ortho_diffs(
 /// Drop shifted candidates `(ii, jj, shift)` whose squared distance
 /// `|xyz[j] + H shift - xyz[i]|^2` is not strictly below `cut2`.
 ///
+/// `shift` counts along `cell.a`, `cell.b`, and `cell.c`, which a box built
+/// from a negative edge stores positive.
+///
 /// Returns a dictionary with keys `"i"`, `"j"`, `"shift"`, `"dist2"`, and
 /// `"vector"` (empty when `want_vector=False`).
 #[pyfunction]
@@ -1387,6 +1390,9 @@ fn ring_centroid(
 }
 
 /// Enumerate every periodic image pair strictly inside `cutoff`.
+///
+/// `shift` counts along `cell.a`, `cell.b`, and `cell.c`, which a box built
+/// from a negative edge stores positive.
 ///
 /// Returns a dictionary with keys `"i"`, `"j"`, `"shift"`, `"d"`, and `"dist2"`.
 #[pyfunction]

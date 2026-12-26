@@ -261,6 +261,10 @@ typedef struct minimage_caps {
  *
  * Stores lattice vectors `a`, `b`, `c` (columns of `H`) and origin
  * `(ox, oy, oz)` in consistent Cartesian length units.
+ *
+ * A negative edge is allowed. Every integer shift and every fraction that
+ * a `minimage_*` call takes or returns counts along `a`, `b`, and `c` as
+ * they stand in this struct.
  */
 typedef struct mi_cell {
     /**
@@ -822,6 +826,8 @@ int minimage_dist2_euclidean_pairs(const struct mi_cell *simbox,
  * of each pair's image from the previous call, zeros to start, updated
  * in place. A pair whose stored image still lies in the Voronoi cell
  * skips the search; its distance equals the full search to rounding.
+ * A box, which is a cell with right angles along x, y, and z, needs no
+ * stored shift and leaves `images` as it was.
  *
  * Returns as `minimage_dist2_euclidean_many` does, and `1` as well when a
  * shift does not fit `int32_t`, which a far difference in a slanted cell
@@ -1034,6 +1040,9 @@ double minimage_face_spacing(const double *cell, int axis);
  * output buffer holds at least `n` entries. `out_vector` may be `NULL`;
  * when non-null, it receives `q + H S - p` in cell length units.
  *
+ * `H` holds the vectors of `simbox`, so a shift along a negative edge
+ * counts along that edge. Every `int32_t` shift is accepted.
+ *
  * Returns `0` on success, or `1` on failure (null required pointer,
  * invalid `simbox`, or an atom index `>= n_atoms`).
  *
@@ -1075,6 +1084,7 @@ int minimage_fixed32_many(const struct mi_cell *simbox,
 /**
  * Fixed-point fractional coordinates of `n` packed positions: three
  * `uint64_t` per position, each fraction as `round(s * 2^52) * 2^12`.
+ * `s` counts along the vectors of `simbox`, also along a negative edge.
  *
  * # Safety
  *

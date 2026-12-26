@@ -34,6 +34,8 @@ The face widths and the inverse of a strongly slanted cell keep their digits. Th
 
 `reduce_tilts` reduces a tilt of any size. It stopped after 20 shifts and returned the cell with its tilts still large, left a tilt up to 0.1 percent past half an edge, and shifted away from the cell when an edge pointed along a negative axis. A cell whose reduced edges need `2^53` or more copies of an edge is now `Error::BadBox`.
 
+The C calls count along the edges of the caller's `mi_cell`. A box is stored with positive edges, and for an `mi_cell` that the caller filled with a negative edge the shifts and fractions followed the stored edge: `minimage_filter_shifted` dropped valid pairs, `minimage_pairs_within_images` and `minimage_visit_pairs_within_images` returned a shift of the wrong sign, and `minimage_fixed_many` and `minimage_fixed32_many` returned `1 - s` for `s`. A caller that turned these shifts itself has to stop doing so. A cell from `minimage_cell_from_*` has positive edges and keeps its results, as do Rust and Python, where a shift counts along the vectors that the `Cell` holds.
+
 `dist2_euclidean_pairs_warm` returns `Error::ImageShiftOverflow` for a shift that does not fit `i32`. It stored a clamped shift before, which named another image.
 
 The C ABI export test lists defined symbols with Apple `nm -gU` on
