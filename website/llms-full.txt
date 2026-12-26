@@ -360,6 +360,14 @@ ABI stores positive edges in the same way, and =minimage_lattice_wrap_points=
 still folds into the cell that the given vectors span: =(-L, 0]= for an
 edge =-L= from an origin at zero. A zero, infinite, or NaN edge on a
 periodic axis is =Error::BadBox=.
+
+The Python =Cell= shows only the vectors it was given. Its =a=, =b=,
+=c=, =h=, and =hinv= keep a negative edge, and the shifts of
+=filter_shifted= and =pairs_within_images=, the fractions of =fixed=
+and =fixed32=, and the cell that =ring_centroid= folds into all follow
+it: =Cell.ortho(-15, 10, 10)= has =a = [-15, 0, 0]=, and the shift
+=[1, 0, 0]= moves an atom by =-15= along x.
+
 Two positions folded into the box are less than one length apart on
 every axis, so the wrap is two selects and the floor runs only past
 that. A squared distance needs no sign: for =|d| < L= the wrapped
@@ -1466,7 +1474,9 @@ Exported module items: =Cell=, =PartialCell=, =PeriodicSpace=,
 Array arguments accept any host CPU DLPack producer, read in place when
 contiguous and aligned; array results return a NumPy array (or a list
 when NumPy is absent). Invalid inputs raise =ValueError=, =TypeError=,
-or =BufferError=.
+or =BufferError=. Every integer shift and every fixed-point fraction
+counts along the vectors that the =Cell= was given, also along a
+negative edge; =Cell.a=, =b=, and =c= return them.
 
 ** GIL release and DLPack buffer contract
 

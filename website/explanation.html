@@ -115,6 +115,18 @@ ABI stores positive edges in the same way, and <code>minimage_lattice_wrap_point
 still folds into the cell that the given vectors span: <code>(-L, 0]</code> for an
 edge <code>-L</code> from an origin at zero. A zero, infinite, or NaN edge on a
 periodic axis is <code>Error::BadBox</code>.
+</p>
+
+<p>
+The Python <code>Cell</code> shows only the vectors it was given. Its <code>a</code>, <code>b</code>,
+<code>c</code>, <code>h</code>, and <code>hinv</code> keep a negative edge, and the shifts of
+<code>filter_shifted</code> and <code>pairs_within_images</code>, the fractions of <code>fixed</code>
+and <code>fixed32</code>, and the cell that <code>ring_centroid</code> folds into all follow
+it: <code>Cell.ortho(-15, 10, 10)</code> has <code>a = [-15, 0, 0]</code>, and the shift
+<code>[1, 0, 0]</code> moves an atom by <code>-15</code> along x.
+</p>
+
+<p>
 Two positions folded into the box are less than one length apart on
 every axis, so the wrap is two selects and the floor runs only past
 that. A squared distance needs no sign: for <code>|d| &lt; L</code> the wrapped

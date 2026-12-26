@@ -6,11 +6,12 @@ use minimage::{
     cutoff_exceeds_half_width as rust_cutoff_exceeds_half_width, dist2_euclidean_many,
     dist2_euclidean_pairs, dist2_euclidean_pairs_warm, dist2_many, dist2_many_fixed,
     dist2_many_fixed32, dist2_ortho_diffs as rust_dist2_ortho_diffs, dist2_pairs,
-    dist2_pairs_fixed, dist2_pairs_fixed32, filter_shifted as rust_filter_shifted, fixed32_many,
-    fixed_many, image_extents as rust_image_extents,
-    pairs_within_images as rust_pairs_within_images, reduce_pairs,
-    ring_centroid as rust_ring_centroid, simd_path as rust_simd_path, wrap_many, Cell as RustCell,
-    FilterOut, PartialCell as RustPartialCell, PeriodicSpace as RustPeriodicSpace,
+    dist2_pairs_fixed, dist2_pairs_fixed32, dump_bounds_to_h,
+    filter_shifted as rust_filter_shifted, fixed32_many, fixed_many,
+    image_extents as rust_image_extents, pairs_within_images as rust_pairs_within_images,
+    reduce_pairs, ring_centroid as rust_ring_centroid, simd_path as rust_simd_path, wrap_many,
+    Cell as RustCell, FilterOut, ImagePair, PartialCell as RustPartialCell,
+    PeriodicSpace as RustPeriodicSpace,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -263,6 +264,7 @@ fn out_rows_u64(py: Python<'_>, rows: Vec<[u64; 3]>) -> PyResult<Py<PyAny>> {
 #[pyclass(name = "PartialCell", module = "minimage")]
 struct PyPartialCell {
     inner: RustPartialCell,
+    rows: [[f64; 3]; 3],
 }
 
 fn bool3(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<[bool; 3]> {
@@ -325,9 +327,11 @@ impl PyPartialCell {
     /// length-3 boolean periodicity mask.
     #[staticmethod]
     fn from_ase(cell: &Bound<'_, PyAny>, periodic: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let rows = rows3(cell, "cell")?;
         Ok(Self {
-            inner: RustPartialCell::from_ase(rows3(cell, "cell")?, bool3(periodic, "periodic")?)
+            inner: RustPartialCell::from_ase(rows, bool3(periodic, "periodic")?)
                 .map_err(map_err)?,
+            rows,
         })
     }
 
@@ -337,9 +341,12 @@ impl PyPartialCell {
         self.inner.periodic_count()
     }
 
-    /// Underlying full 3D `Cell` when all three axes are periodic, else `None`.
+    /// Underlying full 3D `Cell` when all three axes are periodic, else
+    /// `None`. It keeps the vectors that `from_ase` was given.
     fn full(&self) -> Option<PyCell> {
-        self.inner.full().copied().map(|inner| PyCell { inner })
+        let [a, b, c] = self.rows;
+        let inner = self.inner.full().copied()?;
+        Some(PyCell::along([a[0], b[1], c[2]], inner))
     }
 
     /// Nearest-image displacement from `p` to `q` over the periodic axes only.
@@ -361,7 +368,73 @@ impl PyPartialCell {
     }
 }
 
+/// Axes whose edge `minimage::Cell` stores as the opposite of the one that
+/// the caller gave. Only a box has such axes: an edge along an axis and its
+/// negative span one lattice, and the box is kept with positive edges.
+#[derive(Clone, Copy)]
+struct Turned([bool; 3]);
+
+impl Turned {
+    fn any(self) -> bool {
+        self.0 != [false; 3]
+    }
+
+    /// `v` seen in a mirror across each turned axis. A positive edge there
+    /// is the caller's negative edge here. A zero stays `+0.0`.
+    fn mirror(self, mut v: [f64; 3]) -> [f64; 3] {
+        for (x, turned) in v.iter_mut().zip(self.0) {
+            if turned {
+                *x = 0.0 - *x;
+            }
+        }
+        v
+    }
+
+    /// `rows` in that mirror, or `None` where it changes nothing.
+    fn mirrored(self, rows: &[[f64; 3]]) -> Option<Vec<[f64; 3]>> {
+        self.any()
+            .then(|| rows.iter().map(|r| self.mirror(*r)).collect())
+    }
+
+    /// Fractions along the stored edges, in place along the caller's.
+    fn fractions(self, rows: &mut [[u64; 3]]) {
+        if self.any() {
+            for row in rows {
+                for (x, turned) in row.iter_mut().zip(self.0) {
+                    if turned {
+                        *x = x.wrapping_neg();
+                    }
+                }
+            }
+        }
+    }
+
+    /// `pair` with its shift counted along the caller's edges. In a half
+    /// list a self-image outside the positive half-space of those shifts
+    /// is replaced by its opposite.
+    fn image_pair(self, pair: &mut ImagePair, half: bool) -> Result<(), minimage::Error> {
+        let negate = |s: &mut i32| -> Result<(), minimage::Error> {
+            *s = s.checked_neg().ok_or(minimage::Error::ImageShiftOverflow)?;
+            Ok(())
+        };
+        for (s, turned) in pair.shift.iter_mut().zip(self.0) {
+            if turned {
+                negate(s)?;
+            }
+        }
+        if half && pair.i == pair.j && pair.shift < [0; 3] {
+            pair.shift.iter_mut().try_for_each(negate)?;
+            pair.d = pair.d.map(|x| 0.0 - x);
+        }
+        Ok(())
+    }
+}
+
 /// Periodic parallelepiped: lattice vectors `a`, `b`, `c` and origin.
+///
+/// The cell keeps the vectors it was given, whatever their signs. `a`, `b`,
+/// `c`, `h`, and `hinv` return them, every integer shift and every fraction
+/// counts along them, and the primary cell runs from the origin along them.
 ///
 /// Coordinates, lattice vectors, origins, and displacements share one
 /// caller-chosen Cartesian length unit; squared distances use that unit
@@ -370,6 +443,76 @@ impl PyPartialCell {
 #[pyclass(name = "Cell", module = "minimage")]
 struct PyCell {
     inner: RustCell,
+    turned: Turned,
+}
+
+impl PyCell {
+    /// `inner` for a caller whose vectors have the diagonal entries `given`.
+    fn along(given: [f64; 3], inner: RustCell) -> Self {
+        let turned = given.map(|x| inner.is_ortho() && x < 0.0);
+        Self {
+            inner,
+            turned: Turned(turned),
+        }
+    }
+
+    fn from_rows(rows: [[f64; 3]; 3], inner: Result<RustCell, minimage::Error>) -> PyResult<Self> {
+        let given = [rows[0][0], rows[1][1], rows[2][2]];
+        Ok(Self::along(given, inner.map_err(map_err)?))
+    }
+
+    /// The caller's vectors.
+    fn rows(&self) -> [[f64; 3]; 3] {
+        let mut rows = self.inner.h();
+        for (row, turned) in rows.iter_mut().zip(self.turned.0) {
+            if turned {
+                *row = row.map(|x| 0.0 - x);
+            }
+        }
+        rows
+    }
+
+    fn fractions(&self, rs: &[[f64; 3]]) -> Result<Vec<[u64; 3]>, minimage::Error> {
+        let mut out = vec![[0; 3]; rs.len()];
+        fixed_many(&self.inner, rs, &mut out)?;
+        self.turned.fractions(&mut out);
+        Ok(out)
+    }
+
+    fn fractions32(&self, rs: &[[f64; 3]]) -> Result<Vec<[u32; 3]>, minimage::Error> {
+        if !self.turned.any() {
+            let mut out = vec![[0; 3]; rs.len()];
+            fixed32_many(&self.inner, rs, &mut out)?;
+            return Ok(out);
+        }
+        // Rounding a tie up does not commute with turning the fraction, so
+        // the 64-bit one is turned first. The rounding is that of
+        // `minimage::Cell::fixed32`.
+        let round = |x: u64| (x.wrapping_add(1 << 31) >> 32) as u32;
+        Ok(self
+            .fractions(rs)?
+            .into_iter()
+            .map(|row| row.map(round))
+            .collect())
+    }
+
+    /// `inner`, this cell after a tilt reduction or a rotation into the
+    /// restricted frame, along this cell's vectors. The reduction adds
+    /// multiples of `a` and `b` to later vectors and changes no diagonal
+    /// entry. The rotation makes the first two entries positive and gives
+    /// the third the sign of the volume.
+    fn restricted(&self, inner: RustCell) -> Self {
+        let [a, b, c] = self.rows();
+        let given = if self.inner.is_restricted() {
+            [a[0], b[1], c[2]]
+        } else {
+            let volume = a[0] * (b[1] * c[2] - b[2] * c[1])
+                + a[1] * (b[2] * c[0] - b[0] * c[2])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]);
+            [1.0, 1.0, volume]
+        };
+        Self::along(given, inner)
+    }
 }
 
 /// N-dimensional Euclidean product metric with optional per-axis periods.
@@ -576,15 +719,16 @@ impl PyPeriodicSpace {
 #[pymethods]
 impl PyCell {
     /// Construct an orthorhombic cell with side lengths `(lx, ly, lz)` and
-    /// zero origin.
+    /// zero origin. A negative length is an edge that points down its axis.
     ///
     /// Raises `ValueError` if `lx * ly * lz` is non-finite or smaller than
     /// `1e-18` in magnitude.
     #[staticmethod]
     fn ortho(lx: f64, ly: f64, lz: f64) -> PyResult<Self> {
-        Ok(Self {
-            inner: RustCell::ortho(lx, ly, lz).map_err(map_err)?,
-        })
+        Ok(Self::along(
+            [lx, ly, lz],
+            RustCell::ortho(lx, ly, lz).map_err(map_err)?,
+        ))
     }
 
     /// Construct a cell from lattice vectors `a`, `b`, `c` (columns of `H`)
@@ -604,15 +748,9 @@ impl PyCell {
             Some(o) => triple(o, "origin")?,
             None => [0.0, 0.0, 0.0],
         };
-        Ok(Self {
-            inner: RustCell::from_vectors(
-                triple(a, "a")?,
-                triple(b, "b")?,
-                triple(c, "c")?,
-                origin,
-            )
-            .map_err(map_err)?,
-        })
+        let rows = [triple(a, "a")?, triple(b, "b")?, triple(c, "c")?];
+        let inner = RustCell::from_vectors(rows[0], rows[1], rows[2], origin);
+        Self::from_rows(rows, inner)
     }
 
     /// Construct a restricted-triclinic cell from LAMMPS dump-bound
@@ -630,20 +768,16 @@ impl PyCell {
         xz: f64,
         yz: f64,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: RustCell::from_lammps(xlo, xhi, ylo, yhi, zlo, zhi, xy, xz, yz)
-                .map_err(map_err)?,
-        })
+        Self::from_lammps_bounds(xhi - xlo, yhi - ylo, zhi - zlo, xy, xz, yz, xlo, ylo, zlo)
     }
 
     /// Construct a cell from CON / crystallographic edge lengths `[a, b, c]`
     /// and angles `[alpha, beta, gamma]` in degrees.
     #[staticmethod]
     fn from_con_box(boxl: &Bound<'_, PyAny>, angles_deg: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: RustCell::from_con_box(triple(boxl, "boxl")?, triple(angles_deg, "angles_deg")?)
-                .map_err(map_err)?,
-        })
+        let inner =
+            RustCell::from_con_box(triple(boxl, "boxl")?, triple(angles_deg, "angles_deg")?);
+        Ok(Self::along([1.0; 3], inner.map_err(map_err)?))
     }
 
     /// Construct from CON lengths and angles with exact right-angle handling
@@ -653,43 +787,41 @@ impl PyCell {
         boxl: &Bound<'_, PyAny>,
         angles_deg: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: RustCell::from_con_box_exact(
-                triple(boxl, "boxl")?,
-                triple(angles_deg, "angles_deg")?,
-            )
-            .map_err(map_err)?,
-        })
+        let inner =
+            RustCell::from_con_box_exact(triple(boxl, "boxl")?, triple(angles_deg, "angles_deg")?);
+        Ok(Self::along([1.0; 3], inner.map_err(map_err)?))
     }
 
-    /// Lattice matrix `H` stored as three columns `[a, b, c]`.
+    /// Lattice matrix `H` stored as three columns `[a, b, c]`, with the
+    /// signs that the cell was given.
     #[getter]
     fn h(&self) -> [[f64; 3]; 3] {
-        self.inner.h()
+        self.rows()
     }
 
-    /// Inverse lattice matrix `H^{-1}` stored by columns.
+    /// Inverse lattice matrix `H^{-1}` stored by columns, for `H` as `h`
+    /// returns it.
     #[getter]
     fn hinv(&self) -> [[f64; 3]; 3] {
-        self.inner.hinv()
+        self.inner.hinv().map(|column| self.turned.mirror(column))
     }
 
     /// Lattice vector `a` (first column of `H`).
     #[getter]
     fn a(&self) -> [f64; 3] {
-        self.inner.a()
+        self.rows()[0]
     }
 
     /// Lattice vector `b` (second column of `H`).
     #[getter]
     fn b(&self) -> [f64; 3] {
-        self.inner.b()
+        self.rows()[1]
     }
 
     /// Lattice vector `c` (third column of `H`).
     #[getter]
     fn c(&self) -> [f64; 3] {
-        self.inner.c()
+        self.rows()[2]
     }
 
     /// Dump-cell origin `[ox, oy, oz]`.
@@ -748,12 +880,10 @@ impl PyCell {
         ylo_b: f64,
         zlo_b: f64,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: RustCell::from_lammps_bounds(
-                xspan, yspan, zspan, xy, xz, yz, xlo_b, ylo_b, zlo_b,
-            )
-            .map_err(map_err)?,
-        })
+        let (rows, _) = dump_bounds_to_h(xspan, yspan, zspan, xy, xz, yz, xlo_b, ylo_b, zlo_b);
+        let inner =
+            RustCell::from_lammps_bounds(xspan, yspan, zspan, xy, xz, yz, xlo_b, ylo_b, zlo_b);
+        Self::from_rows(rows, inner)
     }
 
     /// Construct from an ASE-style `(3, 3)` row-major cell (`[a, b, c]`),
@@ -762,9 +892,8 @@ impl PyCell {
     /// Raises `ValueError` if `cell` is not 3x3 or is singular / non-finite.
     #[staticmethod]
     fn from_ase(cell: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: RustCell::from_ase(rows3(cell, "cell")?).map_err(map_err)?,
-        })
+        let rows = rows3(cell, "cell")?;
+        Self::from_rows(rows, RustCell::from_ase(rows))
     }
 
     /// Construct from a CON `(3, 3)` row-major lattice, zero origin.
@@ -772,9 +901,8 @@ impl PyCell {
     /// Raises `ValueError` if `cell` is not 3x3 or is singular / non-finite.
     #[staticmethod]
     fn from_con(cell: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: RustCell::from_con(rows3(cell, "cell")?).map_err(map_err)?,
-        })
+        let rows = rows3(cell, "cell")?;
+        Self::from_rows(rows, RustCell::from_con(rows))
     }
 
     /// Construct from a vesin `(3, 3)` row-major box, zero origin.
@@ -782,9 +910,8 @@ impl PyCell {
     /// Raises `ValueError` if `cell` is not 3x3 or is singular / non-finite.
     #[staticmethod]
     fn from_vesin(cell: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: RustCell::from_vesin(rows3(cell, "cell")?).map_err(map_err)?,
-        })
+        let rows = rows3(cell, "cell")?;
+        Self::from_rows(rows, RustCell::from_vesin(rows))
     }
 
     /// Squared engine minimum-image distance between length-3 vectors `p`
@@ -931,7 +1058,8 @@ impl PyCell {
     /// Euclidean nearest-image squared distances for pairs that persist
     /// across frames. `images` holds each pair's lattice shift from the
     /// previous call (zeros, or `None`, to start); returns the distances
-    /// and the updated shifts. Raises `ValueError` as `dist2_euclidean_many`
+    /// and the updated shifts. In a box the images are not read and come
+    /// back as they were. Raises `ValueError` as `dist2_euclidean_many`
     /// does, and if a shift does not fit `int32`.
     #[pyo3(signature = (ps, qs, images=None))]
     fn dist2_euclidean_pairs_warm(
@@ -1003,23 +1131,21 @@ impl PyCell {
     /// 32-bit fixed-point fractions of one position: half the bytes of
     /// `fixed`, within `2^-33` of the cell's fractions.
     fn fixed32(&self, r: &Bound<'_, PyAny>) -> PyResult<[u32; 3]> {
-        Ok(self.inner.fixed32(triple(r, "r")?))
+        let out = self.fractions32(&[triple(r, "r")?]).map_err(map_err)?;
+        Ok(out[0])
     }
 
     /// 32-bit fixed-point fractions of each row, as uint32.
     fn fixed32_many(&self, py: Python<'_>, rs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let cell = self.inner;
         if let Some(b) = dlpack::borrow(rs)? {
             let rows = b.rows_f64("rs")?;
-            let mut out = vec![[0u32; 3]; rows.len()];
-            without_gil(py, || fixed32_many(&cell, &rows, &mut out))?;
+            let out = without_gil(py, || self.fractions32(&rows))?;
             drop(rows);
             drop(b);
             return out_rows_u32(py, out);
         }
         let packed = triples(rs, "rs")?;
-        let mut out = vec![[0u32; 3]; packed.len()];
-        without_gil(py, || fixed32_many(&cell, &packed, &mut out))?;
+        let out = without_gil(py, || self.fractions32(&packed))?;
         out.into_py_any(py)
     }
 
@@ -1085,25 +1211,25 @@ impl PyCell {
         }
     }
 
-    /// Fixed-point fractional coordinates of one position.
+    /// Fixed-point fractional coordinates of one position, along `a`, `b`,
+    /// and `c` from the origin.
     fn fixed(&self, r: &Bound<'_, PyAny>) -> PyResult<[u64; 3]> {
-        Ok(self.inner.fixed(triple(r, "r")?))
+        let mut out = [self.inner.fixed(triple(r, "r")?)];
+        self.turned.fractions(&mut out);
+        Ok(out[0])
     }
 
     /// Fixed-point fractional coordinates of each row, as uint64.
     fn fixed_many(&self, py: Python<'_>, rs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let cell = self.inner;
         if let Some(b) = dlpack::borrow(rs)? {
             let rows = b.rows_f64("rs")?;
-            let mut out = vec![[0u64; 3]; rows.len()];
-            without_gil(py, || fixed_many(&cell, &rows, &mut out))?;
+            let out = without_gil(py, || self.fractions(&rows))?;
             drop(rows);
             drop(b);
             return out_rows_u64(py, out);
         }
         let packed = triples(rs, "rs")?;
-        let mut out = vec![[0u64; 3]; packed.len()];
-        without_gil(py, || fixed_many(&cell, &packed, &mut out))?;
+        let out = without_gil(py, || self.fractions(&packed))?;
         out.into_py_any(py)
     }
 
@@ -1199,17 +1325,15 @@ impl PyCell {
     /// `correct_box`), rotating into the restricted frame first if needed.
     /// Raises `ValueError` if reduction fails.
     fn reduce_tilts(&self) -> PyResult<Self> {
-        Ok(Self {
-            inner: self.inner.reduce_tilts().map_err(map_err)?,
-        })
+        let inner = self.inner.reduce_tilts().map_err(map_err)?;
+        Ok(self.restricted(inner))
     }
 
     /// Rotate a general parallelepiped onto the restricted-triclinic frame.
     /// Identity when already restricted. Raises `ValueError` on failure.
     fn to_restricted(&self) -> PyResult<Self> {
-        Ok(Self {
-            inner: self.inner.to_restricted().map_err(map_err)?,
-        })
+        let inner = self.inner.to_restricted().map_err(map_err)?;
+        Ok(self.restricted(inner))
     }
 
     /// Euclidean nearest-image displacement from `p` to `q` in cell length
@@ -1321,6 +1445,9 @@ fn dist2_ortho_diffs(
 /// Drop shifted candidates `(ii, jj, shift)` whose squared distance
 /// `|xyz[j] + H shift - xyz[i]|^2` is not strictly below `cut2`.
 ///
+/// `shift` counts along `cell.a`, `cell.b`, and `cell.c`, also along a
+/// negative edge.
+///
 /// Returns a dictionary with keys `"i"`, `"j"`, `"shift"`, `"dist2"`, and
 /// `"vector"` (empty when `want_vector=False`).
 #[pyfunction]
@@ -1339,29 +1466,29 @@ fn filter_shifted(
     let ii = vec_u32(ii, "ii")?;
     let jj = vec_u32(jj, "jj")?;
     let shift = i32_triples(shift, "shift")?;
-    let inner = cell.inner;
+    let (inner, turned) = (cell.inner, cell.turned);
     let mut out = FilterOut::default();
+    // Mirrored atoms leave the shifts as they are, so none of them has to
+    // be negated: `-i32::MIN` does not exist.
+    let mut filter = |rows: &[[f64; 3]]| {
+        let mirrored = turned.mirrored(rows);
+        let rows = mirrored.as_deref().unwrap_or(rows);
+        rust_filter_shifted(&inner, rows, &ii, &jj, &shift, cut2, want_vector, &mut out)?;
+        if turned.any() {
+            for v in &mut out.vector {
+                *v = turned.mirror(*v);
+            }
+        }
+        Ok(())
+    };
     if let Some(b) = dlpack::borrow(xyz)? {
         let rows = b.rows_f64("xyz")?;
-        without_gil(py, || {
-            rust_filter_shifted(&inner, &rows, &ii, &jj, &shift, cut2, want_vector, &mut out)
-        })?;
+        without_gil(py, || filter(&rows))?;
         drop(rows);
         drop(b);
     } else {
         let packed = triples(xyz, "xyz")?;
-        without_gil(py, || {
-            rust_filter_shifted(
-                &inner,
-                &packed,
-                &ii,
-                &jj,
-                &shift,
-                cut2,
-                want_vector,
-                &mut out,
-            )
-        })?;
+        without_gil(py, || filter(&packed))?;
     }
     let dict = PyDict::new(py);
     if dlpack::have_numpy(py) {
@@ -1381,7 +1508,8 @@ fn filter_shifted(
 }
 
 /// Mean position of each atom across the `beads` of a bead-major ring
-/// polymer, inside the primary cell.
+/// polymer, inside the primary cell, which runs from the origin along
+/// `cell.a`, `cell.b`, and `cell.c`, also along a negative edge.
 ///
 /// Each bead counts at its image nearest to bead 0, for any cell shape.
 /// An undecided image keeps the candidate the search kept.
@@ -1392,20 +1520,36 @@ fn ring_centroid(
     beads: usize,
     xyz: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyAny>> {
-    let inner = cell.inner;
+    let turned = cell.turned;
+    let centroid = |rows: &[[f64; 3]]| match turned.mirrored(rows) {
+        None => rust_ring_centroid(&cell.inner, beads, rows),
+        Some(rows) => {
+            // Every edge points along its axis in the mirror.
+            let [a, b, c] = cell.rows().map(|v| turned.mirror(v));
+            let inner = RustCell::from_vectors(a, b, c, turned.mirror(cell.inner.origin()))?;
+            let mut out = rust_ring_centroid(&inner, beads, &rows)?;
+            for r in &mut out {
+                *r = turned.mirror(*r);
+            }
+            Ok(out)
+        }
+    };
     if let Some(b) = dlpack::borrow(xyz)? {
         let rows = b.rows_f64("xyz")?;
-        let out = without_gil(py, || rust_ring_centroid(&inner, beads, &rows))?;
+        let out = without_gil(py, || centroid(&rows))?;
         drop(rows);
         drop(b);
         return out_rows_f64(py, out);
     }
     let packed = triples(xyz, "xyz")?;
-    let out = without_gil(py, || rust_ring_centroid(&inner, beads, &packed))?;
+    let out = without_gil(py, || centroid(&packed))?;
     out.into_py_any(py)
 }
 
 /// Enumerate every periodic image pair strictly inside `cutoff`.
+///
+/// `shift` counts along `cell.a`, `cell.b`, and `cell.c`, also along a
+/// negative edge, and is zero along an open axis.
 ///
 /// Returns a dictionary with keys `"i"`, `"j"`, `"shift"`, `"d"`, and `"dist2"`.
 #[pyfunction]
@@ -1419,22 +1563,27 @@ fn pairs_within_images(
     half: bool,
 ) -> PyResult<Py<PyAny>> {
     let periodic = bool3(periodic, "periodic")?;
-    let inner = cell.inner;
-    let mut pairs = Vec::new();
-    if let Some(b) = dlpack::borrow(xyz)? {
+    let (inner, turned) = (cell.inner, cell.turned);
+    let images = |rows: &[[f64; 3]]| {
+        let mut pairs = Vec::new();
+        rust_pairs_within_images(&inner, periodic, rows, cutoff, half, &mut pairs)?;
+        if turned.any() {
+            for pair in &mut pairs {
+                turned.image_pair(pair, half)?;
+            }
+        }
+        Ok(pairs)
+    };
+    let pairs = if let Some(b) = dlpack::borrow(xyz)? {
         let rows = b.rows_f64("xyz")?;
-        without_gil(py, || {
-            rust_pairs_within_images(&inner, periodic, &rows, cutoff, half, &mut pairs).map(|_| ())
-        })?;
+        let pairs = without_gil(py, || images(&rows))?;
         drop(rows);
         drop(b);
+        pairs
     } else {
         let packed = triples(xyz, "xyz")?;
-        without_gil(py, || {
-            rust_pairs_within_images(&inner, periodic, &packed, cutoff, half, &mut pairs)
-                .map(|_| ())
-        })?;
-    }
+        without_gil(py, || images(&packed))?
+    };
     let n = pairs.len();
     let mut ii = Vec::with_capacity(n);
     let mut jj = Vec::with_capacity(n);

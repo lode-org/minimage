@@ -957,7 +957,9 @@ Exported module items: <code>Cell</code>, <code>PartialCell</code>, <code>Period
 Array arguments accept any host CPU DLPack producer, read in place when
 contiguous and aligned; array results return a NumPy array (or a list
 when NumPy is absent). Invalid inputs raise <code>ValueError</code>, <code>TypeError</code>,
-or <code>BufferError</code>.
+or <code>BufferError</code>. Every integer shift and every fixed-point fraction
+counts along the vectors that the <code>Cell</code> was given, also along a
+negative edge; <code>Cell.a</code>, <code>b</code>, and <code>c</code> return them.
 </p>
 </div>
 
