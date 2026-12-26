@@ -13,8 +13,8 @@ In Python, `filter_shifted` warns once when it gets a box with a negative edge w
 `wrap_many_from_ase` wraps one batch from the lattice rows with the bits of `Cell::from_ase` and `wrap_many`, without the face widths a short batch would pay for.
 
 The default build enables `rgsafemath` beside `capi`.
-That feature requires rgsafemath-core 0.13.1.
-The rgsafemath-core 0.13.1 release publishes `batchgeom`.
+That feature requires rgsafemath-core 0.14.0.
+The rgsafemath-core 0.14.0 release publishes `batchgeom`.
 
 `MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. Every row is written, and an undecided row keeps the candidate the search kept. The ABI is minor version 1.
 
@@ -49,12 +49,14 @@ A forced path stays on its own kernel, and the rgsafemath-core kernels store the
 
 The C ABI symbol check reads the cdylib under `CARGO_BUILD_TARGET`.
 
+The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
+
+The `isa_golden` digests hash every NaN as `f64::NAN`, because Rust leaves the sign and payload of a NaN result open, so the golden tests pass in release builds as well.
+
 The cargo linker check reads `build.ninja` and `meson-info`.
 When minimage is a subproject, Meson passes the top-level build.
 
-The C ABI export test reads the cdylib under `CARGO_BUILD_TARGET`.
-
-The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
+With the `rgsafemath` feature, `dist2_many`, `dist2_pairs` and `wrap_many` read the selected SIMD path before they call rgsafemath-core. A forced path stays on its own kernel, and the rgsafemath-core kernels store the bits of the AVX-512 kernels they replace, past 1e6 boxes as well.
 
 `is_minkowski_reduced` and `minkowski_reduce` compare lengths relative to the cell, so the length unit no longer changes the answer: a hexagonal prism with edges of 1000 was reported as not reduced. The reduction of a cell at the limit of the inequalities no longer runs 10,000 rounds.
 

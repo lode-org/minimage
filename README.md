@@ -1,6 +1,6 @@
 # minimage
 
-The Rust crate depends on a sibling checkout of rgsafemath beside this repository. CI fetches rgsafemath beside minimage.
+A build from this repository needs a checkout of rgsafemath beside it, as CI makes one. The crate from crates.io and the wheels from PyPI do not.
 
 <p align="center">
   <img src="assets/branding/minimage-logo-light.svg" width="360" alt="minimage">
