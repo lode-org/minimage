@@ -1,6 +1,13 @@
-#+title: How-to
+#+title: Using minimage in an application | minimage
 #+setupfile: setup.org
-#+description: Embed minimage from C, C++, Python, and Burn. pkg-config. Cut a release.
+#+description: Call minimage from C, C++, Python or Burn, find the library with pkg-config and build a release.
+#+html_head: <link rel="canonical" href="https://lode-org.github.io/minimage/howto.html" />
+#+html_head: <meta property="og:url" content="https://lode-org.github.io/minimage/howto.html" />
+#+html_head: <meta property="og:title" content="Using minimage in an application | minimage" />
+#+html_head: <meta property="og:description" content="Call minimage from C, C++, Python or Burn, find the library with pkg-config and build a release." />
+#+html_head: <meta name="twitter:title" content="Using minimage in an application | minimage" />
+#+html_head: <meta name="twitter:description" content="Call minimage from C, C++, Python or Burn, find the library with pkg-config and build a release." />
+#+html_head: <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","name":"Using minimage in an application | minimage","url":"https://lode-org.github.io/minimage/howto.html","description":"Call minimage from C, C++, Python or Burn, find the library with pkg-config and build a release.","image":"https://lode-org.github.io/minimage/assets/preview.png","isPartOf":{"@type":"WebSite","name":"minimage","url":"https://lode-org.github.io/minimage/"}}</script>
 
 #+begin_export html
 <nav class="top" aria-label="minimage">
@@ -14,6 +21,7 @@
   <a href="https://lode-org.github.io/">LODE</a>
 </nav>
 <div class="rule" aria-hidden="true"></div>
+<h1 class="wordmark">Using minimage in an application</h1>
 #+end_export
 
 * Embed from C

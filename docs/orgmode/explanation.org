@@ -1,6 +1,13 @@
-#+title: Minimum image and H
+#+title: The cell matrix and the nearest image | minimage
 #+setupfile: setup.org
-#+description: Fractional wrap, triclinic cells, conventions, error behaviour, and nearest-image search.
+#+description: Why can wrapping fractional coordinates give a longer displacement in a tilted cell? Compare the two conventions for choosing a periodic image.
+#+html_head: <link rel="canonical" href="https://lode-org.github.io/minimage/explanation.html" />
+#+html_head: <meta property="og:url" content="https://lode-org.github.io/minimage/explanation.html" />
+#+html_head: <meta property="og:title" content="The cell matrix and the nearest image | minimage" />
+#+html_head: <meta property="og:description" content="Why can wrapping fractional coordinates give a longer displacement in a tilted cell? Compare the two conventions for choosing a periodic image." />
+#+html_head: <meta name="twitter:title" content="The cell matrix and the nearest image | minimage" />
+#+html_head: <meta name="twitter:description" content="Why can wrapping fractional coordinates give a longer displacement in a tilted cell? Compare the two conventions for choosing a periodic image." />
+#+html_head: <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","name":"The cell matrix and the nearest image | minimage","url":"https://lode-org.github.io/minimage/explanation.html","description":"Why can wrapping fractional coordinates give a longer displacement in a tilted cell? Compare the two conventions for choosing a periodic image.","image":"https://lode-org.github.io/minimage/assets/preview.png","isPartOf":{"@type":"WebSite","name":"minimage","url":"https://lode-org.github.io/minimage/"}}</script>
 
 #+begin_export html
 <nav class="top" aria-label="minimage">
@@ -14,6 +21,7 @@
   <a href="https://lode-org.github.io/">LODE</a>
 </nav>
 <div class="rule" aria-hidden="true"></div>
+<h1 class="wordmark">The cell matrix and the nearest image</h1>
 #+end_export
 
 * Conventions and units

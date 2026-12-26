@@ -1,6 +1,13 @@
-#+title: A wrapped pair
+#+title: A pair across the boundary | minimage
 #+setupfile: setup.org
-#+description: Two points near opposite faces, the sheared LAMMPS a-image, and Euclidean nearest image.
+#+description: Calculate the distance between two points on opposite sides of a box, then repeat the calculation in a sheared cell.
+#+html_head: <link rel="canonical" href="https://lode-org.github.io/minimage/tutorial.html" />
+#+html_head: <meta property="og:url" content="https://lode-org.github.io/minimage/tutorial.html" />
+#+html_head: <meta property="og:title" content="A pair across the boundary | minimage" />
+#+html_head: <meta property="og:description" content="Calculate the distance between two points on opposite sides of a box, then repeat the calculation in a sheared cell." />
+#+html_head: <meta name="twitter:title" content="A pair across the boundary | minimage" />
+#+html_head: <meta name="twitter:description" content="Calculate the distance between two points on opposite sides of a box, then repeat the calculation in a sheared cell." />
+#+html_head: <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","name":"A pair across the boundary | minimage","url":"https://lode-org.github.io/minimage/tutorial.html","description":"Calculate the distance between two points on opposite sides of a box, then repeat the calculation in a sheared cell.","image":"https://lode-org.github.io/minimage/assets/preview.png","isPartOf":{"@type":"WebSite","name":"minimage","url":"https://lode-org.github.io/minimage/"}}</script>
 
 #+begin_export html
 <nav class="top" aria-label="minimage">
@@ -14,6 +21,7 @@
   <a href="https://lode-org.github.io/">LODE</a>
 </nav>
 <div class="rule" aria-hidden="true"></div>
+<h1 class="wordmark">A pair across the boundary</h1>
 #+end_export
 
 * Orthorhombic box
