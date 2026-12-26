@@ -171,7 +171,9 @@ pub struct minimage_lattice_info {
     pub reserved: u32,
     /// The stored lattice vectors a, b, c, row-major. An orthorhombic
     /// lattice stores each periodic vector with a positive diagonal
-    /// entry, whatever sign it was built with. The vector of an open
+    /// entry, whatever sign it was built with;
+    /// `minimage_lattice_wrap_points` still wraps along the vector as it
+    /// was built. The vector of an open
     /// axis is carried as given and never read.
     pub rows: [f64; 9],
     /// The origin of the cell.
@@ -192,10 +194,9 @@ pub struct minimage_lattice {
     origin: [f64; 3],
     periodic: [bool; 3],
     widths: [f64; 3],
-    /// `dual[i] . rows[j]` is the Kronecker delta over the periodic
-    /// axes, and `dual[i]` lies in their span. Zero for an open axis.
-    dual: [[f64; 3]; 3],
     orthorhombic: bool,
+    /// The cell that points fold into, or `None` without a periodic axis.
+    fold: Option<Fold>,
     /// The engine wrap, or `None` for a sheared lattice with an open axis.
     engine: Option<Frame>,
     nearest: PartialCell,
@@ -592,6 +593,8 @@ impl minimage_lattice {
                 "non-finite cell origin",
             ));
         }
+        let facing = |rows: &[[f64; 3]; 3]| [0, 1, 2].map(|k| rows[k][k] < 0.0);
+        let given = facing(&rows);
         let (engine, orthorhombic, widths);
         if periodic == [true; 3] {
             let cell = Cell::from_vectors(rows[0], rows[1], rows[2], origin)?;
@@ -643,12 +646,16 @@ impl minimage_lattice {
         if !widths.iter().all(|w| w.is_finite()) || !dual.iter().all(|d| finite3(*d)) {
             return Err(Error::BadBox.into());
         }
+        let kept = facing(&rows);
+        let turned = [0, 1, 2].map(|k| given[k] != kept[k]);
         Ok(Self {
             rows,
+            fold: periodic
+                .contains(&true)
+                .then(|| Fold::new(rows, dual, turned, periodic, origin)),
             origin,
             periodic,
             widths,
-            dual,
             orthorhombic,
             engine,
             nearest,
@@ -667,41 +674,133 @@ impl minimage_lattice {
             }
         }
     }
+}
 
-    /// Fractional coordinate of `r` along the periodic vector `axis`.
-    fn fraction(&self, axis: usize, r: [f64; 3]) -> f64 {
-        let o = self.origin;
-        dot(self.dual[axis], [r[0] - o[0], r[1] - o[1], r[2] - o[2]])
-    }
+/// The cell that the vectors a lattice was built with span, also where the
+/// lattice stores one with the other sign.
+struct Fold {
+    /// Zero for an open axis.
+    rows: [[f64; 3]; 3],
+    /// `dual[i] . rows[j] / edge[i]` is the Kronecker delta over the
+    /// periodic axes, and `dual[i]` lies in their span. Zero for an open
+    /// axis.
+    dual: [[f64; 3]; 3],
+    origin: [f64; 3],
+    /// The edge where the dual vector lies along its own axis, and one
+    /// elsewhere. `dual` then holds the unit vector, so the fraction is a
+    /// quotient: below one exactly when the component is below the edge,
+    /// which a product with the rounded reciprocal can miss.
+    edge: [f64; 3],
+    /// The axes with a quotient. Their faces are flat in the coordinate
+    /// of the axis.
+    straight: [bool; 3],
+}
 
-    /// The image of `r` in the cell: an integer count of each periodic
-    /// vector is subtracted, so a point already inside is returned as
-    /// it is.
-    fn fold(&self, mut r: [f64; 3]) -> [f64; 3] {
-        let start = r;
+impl Fold {
+    fn new(
+        mut rows: [[f64; 3]; 3],
+        mut dual: [[f64; 3]; 3],
+        turned: [bool; 3],
+        periodic: [bool; 3],
+        origin: [f64; 3],
+    ) -> Self {
         for axis in 0..3 {
-            if self.periodic[axis] {
-                let count = self.fraction(axis, start).floor();
-                let row = self.rows[axis];
-                r = [
-                    r[0] - count * row[0],
-                    r[1] - count * row[1],
-                    r[2] - count * row[2],
-                ];
+            if !periodic[axis] {
+                rows[axis] = [0.0; 3];
+            } else if turned[axis] {
+                rows[axis] = rows[axis].map(|x| -x);
+                dual[axis] = dual[axis].map(|x| -x);
             }
         }
-        // The subtraction rounds, so a point a rounding error below the
-        // lower face lands on the upper one. Take that one step back.
-        let landed = r;
-        for axis in 0..3 {
-            if self.periodic[axis] {
-                let s = self.fraction(axis, landed);
-                let row = self.rows[axis];
-                if s >= 1.0 {
-                    r = [r[0] - row[0], r[1] - row[1], r[2] - row[2]];
-                } else if s < 0.0 {
-                    r = [r[0] + row[0], r[1] + row[1], r[2] + row[2]];
+        let mut edge = [1.0; 3];
+        let mut straight = [false; 3];
+        for i in 0..3 {
+            if periodic[i] && (0..3).all(|k| k == i || dual[i][k] == 0.0) {
+                dual[i] = [0.0; 3];
+                dual[i][i] = 1.0;
+                edge[i] = rows[i][i];
+                straight[i] = true;
+            }
+        }
+        Self {
+            rows,
+            dual,
+            origin,
+            edge,
+            straight,
+        }
+    }
+
+    /// Fractional coordinates of `r`, zero along an open axis.
+    #[inline]
+    fn fractions(&self, r: [f64; 3]) -> [f64; 3] {
+        let o = self.origin;
+        let d = [r[0] - o[0], r[1] - o[1], r[2] - o[2]];
+        [0, 1, 2].map(|i| dot(self.dual[i], d) / self.edge[i])
+    }
+
+    /// `r` less `counts` of each vector.
+    #[inline]
+    fn less(&self, mut r: [f64; 3], counts: [f64; 3]) -> [f64; 3] {
+        for (row, count) in self.rows.iter().zip(counts) {
+            r = [
+                r[0] - count * row[0],
+                r[1] - count * row[1],
+                r[2] - count * row[2],
+            ];
+        }
+        r
+    }
+
+    /// The image of `start` in the cell: an integer count of each periodic
+    /// vector is subtracted, so a point already inside is returned as it is.
+    #[inline]
+    fn image(&self, start: [f64; 3]) -> [f64; 3] {
+        let inside = |s: &[f64; 3]| s.iter().all(|s| (0.0..1.0).contains(s));
+        let s = self.fractions(start);
+        if inside(&s) {
+            return start;
+        }
+        let mut counts = s.map(f64::floor);
+        let mut r = self.less(start, counts);
+        let mut landed = self.fractions(r);
+        if inside(&landed) {
+            return r;
+        }
+        // A fraction just below one can round to one, which takes a point
+        // inside out through the lower face. Count again from the start,
+        // so that it comes back with its own bits.
+        let below = landed.map(|s| s < 0.0);
+        if below.contains(&true) {
+            for (count, below) in counts.iter_mut().zip(below) {
+                if below {
+                    *count -= 1.0;
                 }
+            }
+            r = if counts == [0.0; 3] {
+                start
+            } else {
+                self.less(start, counts)
+            };
+            landed = self.fractions(r);
+        }
+        // The subtraction rounds, so a point a rounding error below the
+        // lower face lands on the upper one. Take that one step back. An
+        // axis that has just come back from below stays, unless the snap
+        // below can finish the step.
+        let over = [0, 1, 2].map(|i| landed[i] >= 1.0 && (self.straight[i] || !below[i]));
+        if over.contains(&true) {
+            r = self.less(r, over.map(|over| if over { 1.0 } else { 0.0 }));
+            landed = self.fractions(r);
+        }
+        // Away from a zero origin the point beside a face can have no image
+        // whose rounded fraction is in range: one is below the lower face
+        // and the next one on the upper. The steps above leave the one
+        // below, with the whole vector subtracted, so that only its
+        // rounding is left to take off.
+        for i in 0..3 {
+            if self.straight[i] && (landed[i] < 0.0 || landed[i] >= 1.0) {
+                r[i] = self.origin[i];
             }
         }
         r
@@ -773,8 +872,10 @@ unsafe fn emit(
 /// `edges` is three doubles. `periodic` is three `uint32_t`, nonzero for
 /// a periodic axis, or null for all three periodic. `origin` is three
 /// doubles, or null for zero. A negative edge is stored as its
-/// magnitude: `-L` and `L` span one lattice. The edge of an open axis is
-/// carried and never read.
+/// magnitude: `-L` and `L` span one lattice. Only
+/// `minimage_lattice_wrap_points` still follows the sign, because the two
+/// span different cells. The edge of an open axis is carried and never
+/// read.
 ///
 /// Returns `MINIMAGE_STATUS_OK` and writes a handle to `*out`, to be
 /// released with `minimage_lattice_free`. On failure `*out` is null:
@@ -1280,6 +1381,14 @@ pub unsafe extern "C" fn minimage_lattice_nearest_pairs(
 /// inside is returned bit for bit, and the coordinate along an open axis
 /// is never changed. `out` may be `points`.
 ///
+/// Where a face is perpendicular to its axis, as every face of a box is,
+/// the range holds exactly for `(x - origin) / edge` in double precision.
+/// A point within rounding of such a face goes to the lower one.
+///
+/// The vectors are those that the lattice was built with. With the edge
+/// `-L` along x, from an origin at zero, a wrapped point has x in
+/// `(-L, 0]`, although `minimage_lattice_info` shows the edge as `L`.
+///
 /// Returns `MINIMAGE_STATUS_OK`, or `MINIMAGE_STATUS_NULL_POINTER`,
 /// `MINIMAGE_STATUS_BAD_COUNT`, or `MINIMAGE_STATUS_BAD_OVERLAP` for a
 /// misuse. When `n` is zero the buffers are not read.
@@ -1303,7 +1412,7 @@ pub unsafe extern "C" fn minimage_lattice_wrap_points(
             let (lattice, bytes) = batch(lattice, n)?;
             rows_from_one(points, n, bytes, out, |rows, result| {
                 for (o, r) in result.iter_mut().zip(rows) {
-                    *o = lattice.fold(*r);
+                    *o = lattice.fold.as_ref().map_or(*r, |fold| fold.image(*r));
                 }
             })
         }

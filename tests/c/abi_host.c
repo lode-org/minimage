@@ -363,7 +363,8 @@ static void check_full(const double *rows, const char *name) {
     if (info.orthorhombic == 1) {
         for (size_t k = 0; k < N; ++k) {
             for (size_t c = 0; c < 3; ++c) {
-                const double x = out[3 * k + c] - origin[c];
+                const double sign = rows[4 * c] < 0.0 ? -1.0 : 1.0;
+                const double x = sign * (out[3 * k + c] - origin[c]);
                 CHECK(x >= 0.0 && x < info.rows[4 * c]);
             }
         }
@@ -413,10 +414,11 @@ static void check_mixed(const double *rows, const uint32_t *periodic,
         for (size_t k = 0; k < N; ++k) {
             for (size_t c = 0; c < 3; ++c) {
                 const double x = folded[3 * k + c];
+                const double sign = rows[4 * c] < 0.0 ? -1.0 : 1.0;
                 if (periodic[c] == 0) {
                     CHECK(x == ps[3 * k + c]);
                 } else {
-                    CHECK(x >= 0.0 && x < info.rows[4 * c]);
+                    CHECK(sign * x >= 0.0 && sign * x < info.rows[4 * c]);
                 }
             }
         }

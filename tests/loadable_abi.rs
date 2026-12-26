@@ -126,7 +126,7 @@ impl Lattice {
         };
         assert_eq!(again, MINIMAGE_STATUS_OK);
         for (a, b) in out.iter().zip(&same) {
-            assert!(close3(*a, *b), "in place {b:?} but apart {a:?}");
+            assert!(a == b || close3(*a, *b), "in place {b:?} but apart {a:?}");
         }
         Ok(out)
     }
@@ -454,7 +454,7 @@ fn check_lattice(input: Rows, periodic: [bool; 3]) {
             same_modulo(&input, periodic, *w, *p),
             "{input:?} {periodic:?}: {p:?} wrapped to {w:?}"
         );
-        let s = fractions(&stored, periodic, origin, *w);
+        let s = fractions(&input, periodic, origin, *w);
         for axis in 0..3 {
             if periodic[axis] {
                 assert!((-1e-12..1.0 + 1e-12).contains(&s[axis]), "{s:?}");
@@ -463,7 +463,7 @@ fn check_lattice(input: Rows, periodic: [bool; 3]) {
         if info.orthorhombic == 1 {
             for axis in 0..3 {
                 if periodic[axis] {
-                    let x = w[axis] - origin[axis];
+                    let x = (w[axis] - origin[axis]) * input[axis][axis].signum();
                     assert!((0.0..stored[axis][axis]).contains(&x), "{x}");
                 } else {
                     assert_eq!(w[axis], p[axis], "open axis {axis}");
@@ -682,7 +682,6 @@ fn a_negative_edge_is_stored_as_its_magnitude() {
     let positive = Lattice::diagonal([15.0, 15.0, 15.0], ALL, [0.0; 3]).unwrap();
     assert_eq!(negative.rows(), positive.rows());
     let ps = points(300, 7, 40.0);
-    assert_eq!(negative.wrap_points(&ps), positive.wrap_points(&ps));
     assert_eq!(negative.wrap_diffs(&ps), positive.wrap_diffs(&ps));
     assert_eq!(negative.nearest_diffs(&ps), positive.nearest_diffs(&ps));
 }
@@ -744,6 +743,167 @@ fn points_on_a_face_wrap_into_the_half_open_cell() {
     assert_eq!(wrapped[0], [0.0, 0.0, 0.0]);
     assert_eq!(wrapped[1], [0.0, 0.0, 9.999999999999998]);
     assert_eq!(wrapped[3], [0.0, 0.0, 5.0]);
+}
+
+/// The cell `(-L, 0]` of an edge `-L`, against its mirror `[0, L)`.
+#[test]
+fn points_wrap_along_the_edge_the_lattice_was_built_with() {
+    let edges = [10.0f64, 49.0, 0.3];
+    let origin = [0.25, -1.5, 3.0];
+    let mut ps = points(400, 11, 120.0);
+    for k in 0..3 {
+        for m in [-2.0, -1.0, 0.0, 1.0, 2.0] {
+            let face: f64 = origin[k] + m * edges[k];
+            for x in [face.next_down(), face, face.next_up()] {
+                let mut p = [1.0; 3];
+                p[k] = x;
+                ps.push(p);
+            }
+        }
+    }
+    for periodic in [ALL, [true, true, false], [false, true, false]] {
+        for mask in 0..8 {
+            let sign = [0, 1, 2].map(|k| if mask >> k & 1 == 1 { -1.0 } else { 1.0 });
+            let turn = |v: [f64; 3]| [0, 1, 2].map(|k| sign[k] * v[k]);
+            let mirror = [0, 1, 2].map(|k| if periodic[k] { sign[k] } else { 1.0 });
+            let seen = |v: [f64; 3]| [0, 1, 2].map(|k| mirror[k] * v[k]);
+            let negative = Lattice::diagonal(turn(edges), periodic, origin).unwrap();
+            let positive = Lattice::diagonal(edges, periodic, seen(origin)).unwrap();
+            let mirrored: Vec<_> = ps.iter().map(|p| seen(*p)).collect();
+            let wrapped = negative.wrap_points(&ps).unwrap();
+            let expected = positive.wrap_points(&mirrored).unwrap();
+            for ((p, w), e) in ps.iter().zip(&wrapped).zip(expected) {
+                assert_eq!(*w, seen(e), "{sign:?} {periodic:?}: {p:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_nearly_diagonal_cell_wraps_along_its_negative_edges() {
+    for off in [0.0, 1e-13, 1e-9] {
+        let rows = [[-10.0, off, 0.0], [0.0, 10.0, -off], [off, 0.0, -10.0]];
+        let lattice = Lattice::general(rows, ALL, [0.0; 3]).unwrap();
+        let inside = [[-0.5, 1.0, -9.5], [-9.5, 9.5, -0.5]];
+        assert_eq!(lattice.wrap_points(&inside).unwrap(), inside, "{off}");
+        let outside = [[9.5, 1.0, 0.5], [-19.5, -0.5, 9.5]];
+        for (w, x) in lattice.wrap_points(&outside).unwrap().iter().zip(inside) {
+            assert!((0..3).all(|k| (w[k] - x[k]).abs() < 1e-7), "{off}: {w:?}");
+        }
+    }
+}
+
+#[test]
+fn an_upper_face_is_the_lower_one() {
+    for n in 1..=2000 {
+        for edge in [f64::from(n), f64::from(n) / 7.0] {
+            for edge in [edge, -edge] {
+                let cube = Lattice::diagonal([edge; 3], ALL, [0.0; 3]).unwrap();
+                // The c face of a restricted cell is flat in z as well.
+                let sheared = [
+                    [edge, 0.0, 0.0],
+                    [0.3 * edge, edge, 0.0],
+                    [0.1 * edge, 0.2 * edge, edge],
+                ];
+                let sheared = Lattice::general(sheared, ALL, [0.0; 3]).unwrap();
+                let below = if edge > 0.0 {
+                    edge.next_down()
+                } else {
+                    edge.next_up()
+                };
+                let low = 0.5 * edge;
+                assert_eq!(cube.wrap_points(&[[edge; 3]]).unwrap(), [[0.0; 3]]);
+                let last = [[below; 3], [low, below, 0.0]];
+                assert_eq!(cube.wrap_points(&last).unwrap(), last);
+                let z = sheared.wrap_points(&[[low, low, edge]]).unwrap()[0][2];
+                assert_eq!(z, 0.0, "{edge}");
+                let last = [[0.3 * edge, 0.4 * edge, below]];
+                assert_eq!(sheared.wrap_points(&last).unwrap(), last);
+            }
+        }
+    }
+}
+
+/// `x - origin` rounds here, so a point beside a face may have no image
+/// whose rounded fraction is in range.
+#[test]
+fn a_face_wraps_into_the_cell_from_any_origin() {
+    let origins = points(500, 21, 10.0);
+    for (n, origin) in origins.iter().enumerate() {
+        let edge = (n + 1) as f64;
+        for mask in 0..8 {
+            for tilt in [0.0, 1.0] {
+                let rows = [
+                    [edge, 0.0, 0.0],
+                    [0.3 * edge * tilt, edge, 0.0],
+                    [0.1 * edge * tilt, 0.2 * edge * tilt, edge],
+                ];
+                let rows = negate(rows, mask);
+                let lattice = Lattice::general(rows, ALL, *origin).unwrap();
+                let mut ps = Vec::new();
+                for axis in 0..3 {
+                    for m in [-1.0, 0.0, 1.0, 2.0] {
+                        let face: f64 = origin[axis] + m * edge;
+                        for x in [face.next_down(), face, face.next_up()] {
+                            for other in [0.5, 1.5] {
+                                let mut p = origin.map(|o| o + other * edge);
+                                p[axis] = x;
+                                ps.push(p);
+                            }
+                        }
+                    }
+                }
+                let wrapped = lattice.wrap_points(&ps).unwrap();
+                for (p, w) in ps.iter().zip(&wrapped) {
+                    let from = fractions(&rows, ALL, *origin, *p);
+                    let to = fractions(&rows, ALL, *origin, *w);
+                    for k in 0..3 {
+                        let moved = from[k] - to[k];
+                        assert!(
+                            (moved - moved.round()).abs() < 1e-12,
+                            "{rows:?} {origin:?}: {p:?} {w:?}"
+                        );
+                    }
+                    // Only the c face of the sheared cell is flat.
+                    for k in if tilt == 0.0 { 0..3 } else { 2..3 } {
+                        let s = (w[k] - origin[k]) / rows[k][k];
+                        assert!((0.0..1.0).contains(&s), "{rows:?} {origin:?}: {p:?} {w:?}");
+                    }
+                }
+                if tilt == 0.0 {
+                    assert_eq!(lattice.wrap_points(&wrapped).unwrap(), wrapped);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_lattice_without_periodic_axes_moves_no_point() {
+    let open = Lattice::diagonal([-10.0; 3], [false; 3], [0.0; 3]).unwrap();
+    let ps = [[3.0, -13.0, f64::INFINITY], [1e300, -0.0, f64::MIN]];
+    assert_eq!(open.wrap_points(&ps).unwrap(), ps);
+}
+
+#[test]
+fn a_point_inside_keeps_every_bit() {
+    let bits = |rows: &[[f64; 3]]| -> Vec<_> { rows.iter().map(|r| r.map(f64::to_bits)).collect() };
+    let zeros = [[-0.0; 3], [0.0; 3], [-0.0, 0.0, -0.0]];
+    for mask in 0..8 {
+        for rows in [diagonal([15.0, 12.0, 9.0]), TRIANGULAR] {
+            let rows = negate(rows, mask);
+            let lattice = Lattice::general(rows, ALL, [0.0; 3]).unwrap();
+            assert_eq!(bits(&lattice.wrap_points(&zeros).unwrap()), bits(&zeros));
+            let mut inside = Vec::new();
+            for s in points(300, 5, 0.5) {
+                let s = s.map(|x| x + 0.5);
+                inside.push(
+                    [0, 1, 2].map(|k| s[0] * rows[0][k] + s[1] * rows[1][k] + s[2] * rows[2][k]),
+                );
+            }
+            assert_eq!(bits(&lattice.wrap_points(&inside).unwrap()), bits(&inside));
+        }
+    }
 }
 
 #[test]
