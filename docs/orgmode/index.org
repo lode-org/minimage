@@ -1,6 +1,13 @@
-#+title: minimage
+#+title: Periodic distances with minimage
 #+setupfile: setup.org
-#+description: Minimum-image convention for a periodic parallelepiped.
+#+description: Compute minimum-image displacements in periodic simulation cells. Compare fractional wrapping and nearest-image search in a triclinic cell.
+#+html_head: <link rel="canonical" href="https://lode-org.github.io/minimage/" />
+#+html_head: <meta property="og:url" content="https://lode-org.github.io/minimage/" />
+#+html_head: <meta property="og:title" content="Periodic distances with minimage" />
+#+html_head: <meta property="og:description" content="Compute minimum-image displacements in periodic simulation cells. Compare fractional wrapping and nearest-image search in a triclinic cell." />
+#+html_head: <meta name="twitter:title" content="Periodic distances with minimage" />
+#+html_head: <meta name="twitter:description" content="Compute minimum-image displacements in periodic simulation cells. Compare fractional wrapping and nearest-image search in a triclinic cell." />
+#+html_head: <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Periodic distances with minimage","url":"https://lode-org.github.io/minimage/","description":"Compute minimum-image displacements in periodic simulation cells. Compare fractional wrapping and nearest-image search in a triclinic cell.","image":"https://lode-org.github.io/minimage/assets/preview.png","codeRepository":"https://github.com/lode-org/minimage","programmingLanguage":"Rust"}</script>
 
 #+begin_export html
 <a class="skip" href="#main">Skip to content</a>
@@ -20,7 +27,7 @@
   <img class="logo" src="assets/minimage-icon.svg" width="64" height="64" alt="" />
   <div>
     <h1 class="wordmark">minimage</h1>
-    <p class="lede">Minimum-image convention on a general parallelepiped. Rust core, minimage_* C ABI waist, C++ and Python on the other side.</p>
+    <p class="lede">Measure distances across periodic boundaries in Rust, C, C++ and Python.</p>
   </div>
 </div>
 <p class="cta">
@@ -36,9 +43,10 @@
 :CUSTOM_ID: main
 :END:
 
-linkcell walks k-nearest neighbours. vesin builds cutoff pair lists.
-Both need the same wrap: fold through H, pick one image, never the
-self image. This crate is that wrap.
+Two atoms 9.2 units apart in a box of length 10 can be neighbours.
+Across the boundary their separation is only 0.8.
+The [[file:tutorial.org][worked example]] starts with this pair and continues with a tilted box,
+where the choice of image needs more care.
 
 =Cell= holds the 3x3 lattice and a dump-cell origin. Constructors
 accept LAMMPS bounds plus =xy, xz, yz= tilts, a CON lattice or

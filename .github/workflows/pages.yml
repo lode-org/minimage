@@ -34,7 +34,7 @@ jobs:
           test -f website/index.html
           test -f website/robots.txt
           test -f website/llms.txt
-          python3 scripts/build_llms.py
+          python3 scripts/build_site_indexes.py
           mkdir -p _site
           cp website/*.html _site/
           cp website/robots.txt \
@@ -45,6 +45,7 @@ jobs:
           cp -a website/css _site/css
           mkdir -p _site/assets
           cp -R website/assets/badges _site/assets/
+          cp website/assets/preview.png _site/assets/
           cp assets/branding/minimage-icon.svg \
              assets/branding/minimage-logo-light.svg \
              _site/assets/

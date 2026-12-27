@@ -1,13 +1,13 @@
 # minimage
 
-> Minimum-image convention for a periodic parallelepiped. The Rust crate is the implementation. The C ABI (`minimage_*`) is the hourglass waist, the same shape as linkcell and readcon-core. C++ is a header-only wrapper over that ABI. Python binds the same kernels and reads host DLPack arrays in place.
+> Calculate displacements in periodic cells. Rust and C expose the kernels, C++ wraps the C interface and Python can read host DLPack arrays in place.
 
-Version 0.4.0. Docs: https://lode-org.github.io/minimage/. Source: https://github.com/lode-org/minimage. Rust API: https://docs.rs/minimage. Org catalog: https://lode-org.github.io/.
+Version 0.4.0. [Manual](https://lode-org.github.io/minimage/) / [Source](https://github.com/lode-org/minimage) / [Rust API](https://docs.rs/minimage) / [Releases](https://github.com/lode-org/minimage/releases) / [LODE catalogue](https://lode-org.github.io/ecosystem.html)
 
 ## Install
 
 - Rust: `cargo add minimage`
-- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage 0.3)`). pkg-config: `pkg-config --cflags --libs minimage`.
+- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage 0.4)`). pkg-config: `pkg-config --cflags --libs minimage`.
 - Python 3.10 or newer: `pip install minimage`. Each release has one abi3 wheel per platform (Linux x86_64 and aarch64 manylinux_2_28, macOS arm64, Windows x86_64). Elsewhere pip builds the sdist, which needs a Rust toolchain.
 
 ## Core API
@@ -22,9 +22,9 @@ Version 0.4.0. Docs: https://lode-org.github.io/minimage/. Source: https://githu
 
 ## Documentation
 
-- [Home](https://lode-org.github.io/minimage/index.html): what the crate is, and the Diataxis map
+- [Home](https://lode-org.github.io/minimage/) explains when to wrap a pair of points.
 - [Getting started](https://lode-org.github.io/minimage/getting-started.html): install from Cargo, pip, Meson, CMake, or pkg-config
-- [Tutorial](https://lode-org.github.io/minimage/tutorial.html): a wrapped pair (0.64 on a 10-wide box), the sheared LAMMPS dump, and Euclidean nearest image on a hex prism
+- [Tutorial](https://lode-org.github.io/minimage/tutorial.html) works through a separation of 9.2 in a box of length 10. The minimum distance is 0.8 and its square is 0.64. The other examples cover a sheared LAMMPS cell and the Euclidean nearest image.
 - [How-to](https://lode-org.github.io/minimage/howto.html): embed from C (`minimage_*`), C++, Python, and Burn, and cut a release
 - [Explanation](https://lode-org.github.io/minimage/explanation.html): MIC and H, triclinic conventions, Selling reduction, error behaviour, dump bounds, and vesin reduction
 - [Reference](https://lode-org.github.io/minimage/reference.html): `minimage_*` C ABI, the run-time ops table, C++, Rust, Python, and Burn

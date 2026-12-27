@@ -1,6 +1,13 @@
-#+title: Getting started
+#+title: Installing minimage | minimage
 #+setupfile: setup.org
-#+description: Install minimage and run the wrapped-pair tutorial.
+#+description: Install minimage for Rust, C, C++ or Python and check the distance between two points in a periodic box.
+#+html_head: <link rel="canonical" href="https://lode-org.github.io/minimage/getting-started.html" />
+#+html_head: <meta property="og:url" content="https://lode-org.github.io/minimage/getting-started.html" />
+#+html_head: <meta property="og:title" content="Installing minimage | minimage" />
+#+html_head: <meta property="og:description" content="Install minimage for Rust, C, C++ or Python and check the distance between two points in a periodic box." />
+#+html_head: <meta name="twitter:title" content="Installing minimage | minimage" />
+#+html_head: <meta name="twitter:description" content="Install minimage for Rust, C, C++ or Python and check the distance between two points in a periodic box." />
+#+html_head: <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","name":"Installing minimage | minimage","url":"https://lode-org.github.io/minimage/getting-started.html","description":"Install minimage for Rust, C, C++ or Python and check the distance between two points in a periodic box.","image":"https://lode-org.github.io/minimage/assets/preview.png","isPartOf":{"@type":"WebSite","name":"minimage","url":"https://lode-org.github.io/minimage/"}}</script>
 
 #+begin_export html
 <nav class="top" aria-label="minimage">
@@ -14,6 +21,7 @@
   <a href="https://lode-org.github.io/">LODE</a>
 </nav>
 <div class="rule" aria-hidden="true"></div>
+<h1 class="wordmark">Installing minimage</h1>
 #+end_export
 
 * Install
