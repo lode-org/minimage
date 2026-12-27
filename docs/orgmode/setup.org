@@ -1,5 +1,14 @@
 #+options: toc:nil num:nil html-style:nil html-scripts:nil title:nil ^:nil
 #+language: en
+#+html_head: <meta property="og:site_name" content="minimage" />
+#+html_head: <meta property="og:type" content="website" />
+#+html_head: <meta property="og:image" content="https://lode-org.github.io/minimage/assets/preview.png" />
+#+html_head: <meta property="og:image:width" content="1200" />
+#+html_head: <meta property="og:image:height" content="630" />
+#+html_head: <meta property="og:image:alt" content="Periodic distances in tilted cells" />
+#+html_head: <meta name="twitter:card" content="summary_large_image" />
+#+html_head: <meta name="twitter:image" content="https://lode-org.github.io/minimage/assets/preview.png" />
+#+html_head: <meta name="twitter:image:alt" content="Periodic distances in tilted cells" />
 #+html_doctype: html5
 #+html_head: <meta name="viewport" content="width=device-width, initial-scale=1" />
 #+html_head: <link rel="icon" href="assets/minimage-icon.svg" type="image/svg+xml" />

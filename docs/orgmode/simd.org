@@ -1,6 +1,13 @@
-#+title: SIMD paths and dispatch
+#+title: Selecting a SIMD implementation | minimage
 #+setupfile: setup.org
-#+description: Runtime ISA selection for the batch kernels.
+#+description: Find out which vector instructions minimage uses for batches of displacements and check the result against the scalar path.
+#+html_head: <link rel="canonical" href="https://lode-org.github.io/minimage/simd.html" />
+#+html_head: <meta property="og:url" content="https://lode-org.github.io/minimage/simd.html" />
+#+html_head: <meta property="og:title" content="Selecting a SIMD implementation | minimage" />
+#+html_head: <meta property="og:description" content="Find out which vector instructions minimage uses for batches of displacements and check the result against the scalar path." />
+#+html_head: <meta name="twitter:title" content="Selecting a SIMD implementation | minimage" />
+#+html_head: <meta name="twitter:description" content="Find out which vector instructions minimage uses for batches of displacements and check the result against the scalar path." />
+#+html_head: <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","name":"Selecting a SIMD implementation | minimage","url":"https://lode-org.github.io/minimage/simd.html","description":"Find out which vector instructions minimage uses for batches of displacements and check the result against the scalar path.","image":"https://lode-org.github.io/minimage/assets/preview.png","isPartOf":{"@type":"WebSite","name":"minimage","url":"https://lode-org.github.io/minimage/"}}</script>
 
 #+begin_export html
 <nav class="top" aria-label="minimage">
@@ -14,6 +21,7 @@
   <a href="https://lode-org.github.io/">LODE</a>
 </nav>
 <div class="rule" aria-hidden="true"></div>
+<h1 class="wordmark">Selecting a SIMD implementation</h1>
 #+end_export
 
 Batch kernels pick one instruction set at run time and keep a scalar
