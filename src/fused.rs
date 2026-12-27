@@ -6,22 +6,50 @@
 //! arithmetic in the per-pair order, so a batch squared distance equals
 //! the per-pair call bit for bit.
 //!
-//! An orthorhombic row more than one box away used to send the whole
-//! vector group back to scalar. On the usual batch that is most groups,
-//! so the shuffle was paid twice and the wide path lost. The vector
-//! form now covers those rows while `|d| / L` stays below
-//! [`ORTHO_FAST_IMAGES`]: the square is `abs(d) - L * round(abs(d) / L)`,
-//! and the wrap is the floor form. Past that quotient, and for a NaN,
-//! the group still runs the scalar code. The wrap adds `+0.0` so
-//! `-0.0` comes back as `+0.0`, the same truncation the scalar path uses.
-//! The tail of a group runs the scalar code too.
+//! An orthorhombic group takes one of four forms. Rows less than one box
+//! apart need no image number: they take the per-pair steps as they are.
+//! A group with a row further away takes its image numbers from a
+//! multiplication with `1 / L`. Next to a half-box tie that can name
+//! another image than the division of the per-pair call, and the two
+//! squares have other last bits. A group with a lane that ends there, at
+//! [`ORTHO_CLEAR_OF_TIE`] or more, takes the division, the floor, and the
+//! selects of [`crate::kernel::wrap_half`] instead. A group with a row
+//! [`ORTHO_FAST_IMAGES`] boxes away runs the scalar code. The tail of a
+//! batch runs the scalar code too.
+//!
+//! The forms for far rows give a near row the same bits. Rows several
+//! boxes apart come in runs, so [`ORTHO_FAR_RUN`] groups from a far one on
+//! go without the test for near rows.
 
 /// `|d| / L` at or above this leaves the vector orthorhombic form.
 ///
-/// The square then still matches [`crate::kernel::ortho_dist2`], and the
-/// floor wrap matches [`crate::kernel::ortho_wrap`], through quotients
-/// well below `2^52`. A larger quotient is rare and runs scalar.
+/// Below it the image number and its product with `L` are the scalar ones
+/// of [`crate::kernel::ortho_dist2`] and [`crate::kernel::ortho_wrap`],
+/// because the quotient is well below `2^52`. A larger quotient is rare
+/// and runs scalar.
 const ORTHO_FAST_IMAGES: f64 = 1.0e6;
+
+/// Groups that take the form for far rows once a group has needed it.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+const ORTHO_FAR_RUN: u32 = 8;
+
+/// A wrapped length below this part of `L` has the image of the per-pair
+/// call when the image number comes from a multiplication with `1 / L`.
+///
+/// Below [`ORTHO_FAST_IMAGES`] the sum `d / L + 1/2` and the sum
+/// `d * (1 / L) + 1/2` both lie within `2^-31` of the exact value. Their
+/// floors differ only where an integer lies between them, and `d - L * n`
+/// then ends within `2^-30 L` of half a box, the rounding of `L * n`
+/// included. The selects of [`crate::kernel::wrap_half`] change nothing
+/// below it either.
+const ORTHO_CLEAR_OF_TIE: f64 = 0.5 - 1.0 / (1u64 << 30) as f64;
+
+/// `1 / L` and the largest length clear of a tie, per axis.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[inline]
+fn ortho_scales(l: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    (l.map(|x| 1.0 / x), l.map(|x| x * ORTHO_CLEAR_OF_TIE))
+}
 
 use crate::cell::{shorter, Reach};
 use crate::kernel::{self, n2, Tri};
@@ -719,18 +747,135 @@ mod avx512 {
         over != 0
     }
 
-    /// `abs(d) - L * round(abs(d) / L)`, squared in scalar order.
-    /// Valid when [`out_of_fast`] is false.
+    /// Orthorhombic lanes: lengths, their reciprocals, and the lengths
+    /// clear of a tie.
+    #[derive(Clone, Copy)]
+    struct Ortho {
+        l: [V; 3],
+        recip: [V; 3],
+        clear: [V; 3],
+    }
+
+    impl Ortho {
+        #[inline(always)]
+        unsafe fn new(l: [f64; 3]) -> Self {
+            let (recip, clear) = super::ortho_scales(l);
+            Self {
+                l: each(l),
+                recip: each(recip),
+                clear: each(clear),
+            }
+        }
+    }
+
+    /// One value per vector.
     #[inline(always)]
-    unsafe fn ortho_r2(l: &[V; 3], recip: &[V; 3], d: [V; 3]) -> V {
+    unsafe fn each(p: [f64; 3]) -> [V; 3] {
+        [
+            _mm512_set1_pd(p[0]),
+            _mm512_set1_pd(p[1]),
+            _mm512_set1_pd(p[2]),
+        ]
+    }
+
+    /// `kernel::wrap_half` per lane, for a lane one box length away or
+    /// more.
+    #[inline(always)]
+    unsafe fn wrap_far(l: V, d: V) -> V {
+        let half_scale = _mm512_set1_pd(0.5);
+        let q = _mm512_add_pd(_mm512_div_pd(d, l), half_scale);
+        // 0x09: round toward negative infinity, no exception flag.
+        let n = _mm512_roundscale_pd::<0x09>(q);
+        let w = _mm512_sub_pd(d, _mm512_mul_pd(l, n));
+        let half = _mm512_mul_pd(half_scale, l);
+        let neg_half = _mm512_sub_pd(_mm512_setzero_pd(), half);
+        let up = _mm512_cmp_pd_mask::<_CMP_LT_OQ>(w, neg_half);
+        let w = _mm512_mask_add_pd(w, up, w, l);
+        let down = _mm512_cmp_pd_mask::<_CMP_GE_OQ>(w, half);
+        _mm512_mask_sub_pd(w, down, w, l)
+    }
+
+    /// `d - L * floor(d * (1 / L) + 1/2)` per lane, or nothing when a lane
+    /// ends next to a tie.
+    #[inline(always)]
+    unsafe fn clear_image(k: &Ortho, d: [V; 3]) -> Option<[V; 3]> {
         let sign = _mm512_set1_pd(-0.0);
-        let mut w = [_mm512_setzero_pd(); 3];
+        let half = _mm512_set1_pd(0.5);
+        let mut w = d;
+        let mut tie = 0;
         for a in 0..3 {
-            let ax = _mm512_andnot_pd(sign, d[a]);
-            let n = round_away(_mm512_mul_pd(ax, recip[a]));
-            w[a] = _mm512_sub_pd(ax, _mm512_mul_pd(l[a], n));
+            let q = _mm512_add_pd(_mm512_mul_pd(d[a], k.recip[a]), half);
+            // 0x09: round toward negative infinity, no exception flag.
+            let n = _mm512_roundscale_pd::<0x09>(q);
+            w[a] = _mm512_sub_pd(d[a], _mm512_mul_pd(k.l[a], n));
+            let length = _mm512_andnot_pd(sign, w[a]);
+            tie |= _mm512_cmp_pd_mask::<_CMP_NLT_UQ>(length, k.clear[a]);
+        }
+        (tie == 0).then_some(w)
+    }
+
+    /// One axis of `kernel::ortho_dist2` for a lane less than one box
+    /// length away, and the lanes that are further.
+    #[inline(always)]
+    unsafe fn near_axis(l: V, d: V) -> (V, M) {
+        let ax = _mm512_andnot_pd(_mm512_set1_pd(-0.0), d);
+        let bx = _mm512_sub_pd(l, ax);
+        let far = _mm512_cmp_pd_mask::<_CMP_LT_OQ>(bx, _mm512_setzero_pd());
+        // The first operand where it is smaller, else the second.
+        (_mm512_min_pd(bx, ax), far)
+    }
+
+    /// Squares of rows less than one box apart, or nothing when a row is
+    /// further away.
+    #[inline(always)]
+    unsafe fn near_r2(k: &Ortho, d: [V; 3]) -> Option<V> {
+        let mut w = d;
+        let mut any = 0;
+        for a in 0..3 {
+            let (length, far) = near_axis(k.l[a], d[a]);
+            w[a] = length;
+            any |= far;
+        }
+        if any != 0 {
+            return None;
+        }
+        Some(norm(w))
+    }
+
+    /// Squares of rows at any distance. Valid when [`out_of_fast`] is
+    /// false.
+    #[inline(always)]
+    unsafe fn far_r2(k: &Ortho, d: [V; 3]) -> V {
+        if let Some(image) = clear_image(k, d) {
+            return norm(image);
+        }
+        let mut w = d;
+        for a in 0..3 {
+            let (length, far) = near_axis(k.l[a], d[a]);
+            w[a] = length;
+            if far != 0 {
+                w[a] = _mm512_mask_mov_pd(length, far, wrap_far(k.l[a], d[a]));
+            }
         }
         norm(w)
+    }
+
+    /// `kernel::ortho_dist2` per lane, or nothing when the group has to
+    /// take that call. `run` counts the groups that go without the test
+    /// for near rows, none at the start of a batch.
+    #[inline(always)]
+    unsafe fn ortho_r2(k: &Ortho, run: &mut u32, d: [V; 3]) -> Option<V> {
+        if *run == 0 {
+            if let Some(r2) = near_r2(k, d) {
+                return Some(r2);
+            }
+            *run = super::ORTHO_FAR_RUN;
+        }
+        *run -= 1;
+        if out_of_fast(&k.l, d) {
+            return None;
+        }
+        Some(far_r2(k, d))
     }
 
     /// `Tri::wrap` per lane.
@@ -1095,49 +1240,44 @@ mod avx512 {
         qs: &[[f64; 3]],
         out: &mut [f64],
     ) {
-        let lv = [
-            _mm512_set1_pd(l[0]),
-            _mm512_set1_pd(l[1]),
-            _mm512_set1_pd(l[2]),
-        ];
-        let rv = [
-            _mm512_set1_pd(1.0 / l[0]),
-            _mm512_set1_pd(1.0 / l[1]),
-            _mm512_set1_pd(1.0 / l[2]),
-        ];
+        let k = Ortho::new(l);
         let frame = Frame::Ortho(l);
-        groups(ps.len(), |i, r, m, mo| {
-            let d = diff(qs.as_ptr().add(i).cast(), ps.as_ptr().add(i).cast(), m);
-            if out_of_fast(&lv, d) {
-                pairs_far(frame, ps, qs, out, i, i + r);
-            } else {
-                _mm512_mask_storeu_pd(out.as_mut_ptr().add(i), mo, ortho_r2(&lv, &rv, d));
+        let n = ps.len();
+        let full = masks(8);
+        let (mut i, mut run) = (0, 0);
+        // The body stands in the loop: as a closure for [`groups`] it is
+        // long enough to become a call per group.
+        while i < n {
+            let r = (n - i).min(8);
+            let (m, mo) = if r == 8 { full } else { masks(r) };
+            let d = diff(qs.as_ptr().add(i).cast(), ps.as_ptr().add(i).cast(), &m);
+            match ortho_r2(&k, &mut run, d) {
+                Some(r2) => _mm512_mask_storeu_pd(out.as_mut_ptr().add(i), mo, r2),
+                None => pairs_far(frame, ps, qs, out, i, i + r),
             }
-        });
+            i += r;
+        }
     }
 
     #[target_feature(enable = "avx512f,avx512dq")]
     pub(super) unsafe fn ortho_many(l: [f64; 3], p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) {
-        let lv = [
-            _mm512_set1_pd(l[0]),
-            _mm512_set1_pd(l[1]),
-            _mm512_set1_pd(l[2]),
-        ];
-        let rv = [
-            _mm512_set1_pd(1.0 / l[0]),
-            _mm512_set1_pd(1.0 / l[1]),
-            _mm512_set1_pd(1.0 / l[2]),
-        ];
+        let k = Ortho::new(l);
         let frame = Frame::Ortho(l);
         let pv = splat(p);
-        groups(qs.len(), |i, r, m, mo| {
-            let d = diff_from(qs.as_ptr().add(i).cast(), &pv, m);
-            if out_of_fast(&lv, d) {
-                many_far(frame, p, qs, out, i, i + r);
-            } else {
-                _mm512_mask_storeu_pd(out.as_mut_ptr().add(i), mo, ortho_r2(&lv, &rv, d));
+        let n = qs.len();
+        let full = masks(8);
+        let (mut i, mut run) = (0, 0);
+        // The loop of [`ortho_pairs`].
+        while i < n {
+            let r = (n - i).min(8);
+            let (m, mo) = if r == 8 { full } else { masks(r) };
+            let d = diff_from(qs.as_ptr().add(i).cast(), &pv, &m);
+            match ortho_r2(&k, &mut run, d) {
+                Some(r2) => _mm512_mask_storeu_pd(out.as_mut_ptr().add(i), mo, r2),
+                None => many_far(frame, p, qs, out, i, i + r),
             }
-        });
+            i += r;
+        }
     }
 
     #[target_feature(enable = "avx512f,avx512dq")]
@@ -1281,34 +1421,75 @@ mod avx {
         )
     }
 
-    /// Orthorhombic lanes: lengths, reciprocals, and the sign mask.
+    /// Orthorhombic lanes: lengths, their reciprocals, the lengths clear
+    /// of a tie, the sign mask, and the image limit.
     #[derive(Clone, Copy)]
     struct Ortho {
         l: [V; 3],
         recip: [V; 3],
+        clear: [V; 3],
         sign: V,
         images: V,
     }
 
     impl Ortho {
+        /// One axis per vector.
         #[target_feature(enable = "avx")]
         #[inline]
-        unsafe fn new(l: [f64; 3]) -> Self {
+        unsafe fn axes(l: [f64; 3]) -> Self {
+            let (recip, clear) = super::ortho_scales(l);
+            Self::of(each(l), each(recip), each(clear))
+        }
+
+        /// The axes in packed-row order.
+        #[target_feature(enable = "avx")]
+        #[inline]
+        unsafe fn packed(l: [f64; 3]) -> Self {
+            let (recip, clear) = super::ortho_scales(l);
+            Self::of(splat(l), splat(recip), splat(clear))
+        }
+
+        #[target_feature(enable = "avx")]
+        #[inline]
+        unsafe fn of(l: [V; 3], recip: [V; 3], clear: [V; 3]) -> Self {
             Self {
-                l: [
-                    _mm256_set1_pd(l[0]),
-                    _mm256_set1_pd(l[1]),
-                    _mm256_set1_pd(l[2]),
-                ],
-                recip: [
-                    _mm256_set1_pd(1.0 / l[0]),
-                    _mm256_set1_pd(1.0 / l[1]),
-                    _mm256_set1_pd(1.0 / l[2]),
-                ],
+                l,
+                recip,
+                clear,
                 sign: _mm256_set1_pd(-0.0),
                 images: _mm256_set1_pd(super::ORTHO_FAST_IMAGES),
             }
         }
+    }
+
+    /// One value per vector.
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn each(p: [f64; 3]) -> [V; 3] {
+        [
+            _mm256_set1_pd(p[0]),
+            _mm256_set1_pd(p[1]),
+            _mm256_set1_pd(p[2]),
+        ]
+    }
+
+    /// `d - L * floor(d * (1 / L) + 1/2)` per lane, or nothing when a lane
+    /// ends next to a tie.
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn clear_image(k: &Ortho, d: [V; 3]) -> Option<[V; 3]> {
+        let half = _mm256_set1_pd(0.5);
+        let mut w = d;
+        let mut tie = _mm256_setzero_pd();
+        for a in 0..3 {
+            let q = _mm256_add_pd(_mm256_mul_pd(d[a], k.recip[a]), half);
+            // 0x09: round toward negative infinity, no exception flag.
+            let n = _mm256_round_pd(q, 0x09);
+            w[a] = _mm256_sub_pd(d[a], _mm256_mul_pd(k.l[a], n));
+            let length = _mm256_andnot_pd(k.sign, w[a]);
+            tie = _mm256_or_pd(tie, _mm256_cmp_pd(length, k.clear[a], _CMP_NLT_UQ));
+        }
+        (_mm256_movemask_pd(tie) == 0).then_some(w)
     }
 
     /// A lane is past the vector form when `|d| / L` reaches
@@ -1325,19 +1506,91 @@ mod avx {
         _mm256_movemask_pd(over) != 0
     }
 
-    /// `abs(d) - L * round(abs(d) / L)`, squared in scalar order.
-    /// Valid when [`out_of_fast`] is false. The square matches
-    /// `kernel::ortho_dist2`.
+    /// `d - L * floor(d / L + 1/2)` per lane, the first line of the far
+    /// form of `kernel::wrap_half`.
     #[target_feature(enable = "avx")]
     #[inline]
-    unsafe fn ortho_r2(k: &Ortho, d: [V; 3]) -> V {
-        let mut w = [_mm256_setzero_pd(); 3];
+    unsafe fn floor_image(l: V, d: V) -> V {
+        let q = _mm256_add_pd(_mm256_div_pd(d, l), _mm256_set1_pd(0.5));
+        _mm256_sub_pd(d, _mm256_mul_pd(l, floor_fast(q)))
+    }
+
+    /// The two selects that end both forms of `kernel::wrap_half`. An
+    /// unselected lane adds `+0.0`, so `-0.0` comes back as `+0.0`.
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn into_half(l: V, x: V) -> V {
+        let half = _mm256_mul_pd(_mm256_set1_pd(0.5), l);
+        let neg_half = _mm256_sub_pd(_mm256_setzero_pd(), half);
+        let up = _mm256_cmp_pd(x, neg_half, _CMP_LT_OQ);
+        let x = _mm256_add_pd(x, _mm256_and_pd(up, l));
+        let down = _mm256_cmp_pd(x, half, _CMP_GE_OQ);
+        _mm256_sub_pd(x, _mm256_and_pd(down, l))
+    }
+
+    /// One axis of `kernel::ortho_dist2` for a lane less than one box
+    /// length away, and `L - abs(d)`, whose sign marks a lane that is
+    /// further.
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn near_axis(k: &Ortho, a: usize, d: V) -> (V, V) {
+        let ax = _mm256_andnot_pd(k.sign, d);
+        let bx = _mm256_sub_pd(k.l[a], ax);
+        // The first operand where it is smaller, else the second.
+        (_mm256_min_pd(bx, ax), bx)
+    }
+
+    /// Squares of rows less than one box apart, or nothing when a row is
+    /// further away.
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn near_r2(k: &Ortho, d: [V; 3]) -> Option<V> {
+        let (x, far_x) = near_axis(k, 0, d[0]);
+        let (y, far_y) = near_axis(k, 1, d[1]);
+        let (z, far_z) = near_axis(k, 2, d[2]);
+        if _mm256_movemask_pd(_mm256_or_pd(_mm256_or_pd(far_x, far_y), far_z)) != 0 {
+            return None;
+        }
+        Some(norm(x, y, z))
+    }
+
+    /// Squares of rows at any distance. Valid when [`out_of_fast`] is
+    /// false.
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn far_r2(k: &Ortho, d: [V; 3]) -> V {
+        if let Some(image) = clear_image(k, d) {
+            return norm(image[0], image[1], image[2]);
+        }
+        let mut w = d;
         for a in 0..3 {
-            let ax = _mm256_andnot_pd(k.sign, d[a]);
-            let n = round_away(_mm256_mul_pd(ax, k.recip[a]));
-            w[a] = _mm256_sub_pd(ax, _mm256_mul_pd(k.l[a], n));
+            let (length, far) = near_axis(k, a, d[a]);
+            w[a] = length;
+            if _mm256_movemask_pd(far) != 0 {
+                let image = into_half(k.l[a], floor_image(k.l[a], d[a]));
+                w[a] = _mm256_blendv_pd(length, image, far);
+            }
         }
         norm(w[0], w[1], w[2])
+    }
+
+    /// `kernel::ortho_dist2` per lane, or nothing when the group has to
+    /// take that call. `run` counts the groups that go without the test
+    /// for near rows, none at the start of a batch.
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn ortho_r2(k: &Ortho, run: &mut u32, d: [V; 3]) -> Option<V> {
+        if *run == 0 {
+            if let Some(r2) = near_r2(k, d) {
+                return Some(r2);
+            }
+            *run = super::ORTHO_FAR_RUN;
+        }
+        *run -= 1;
+        if out_of_fast(&k.l, k.images, k.sign, d) {
+            return None;
+        }
+        Some(far_r2(k, d))
     }
 
     /// Restricted triclinic lanes, broadcast once per batch.
@@ -1488,27 +1741,60 @@ mod avx {
         _mm256_blendv_pd(t, down, gt)
     }
 
-    /// Floor wrap on packed rows. Each lane meets the length in the same
-    /// lane of `l`. Adding `+0.0` turns a `-0.0` result into `+0.0`.
-    /// Valid when [`out_of_fast`] is false.
+    /// [`into_half`] on every axis.
     #[target_feature(enable = "avx")]
     #[inline]
-    unsafe fn ortho_wrap_packed(l: &[V; 3], recip: &[V; 3], d: [V; 3]) -> [V; 3] {
-        let zero = _mm256_setzero_pd();
-        let half_scale = _mm256_set1_pd(0.5);
-        let mut w = d;
-        for k in 0..3 {
-            let q = _mm256_add_pd(_mm256_mul_pd(d[k], recip[k]), half_scale);
-            let mut x = _mm256_sub_pd(d[k], _mm256_mul_pd(l[k], floor_fast(q)));
-            let half = _mm256_mul_pd(l[k], half_scale);
-            let neg_half = _mm256_sub_pd(zero, half);
-            let up = _mm256_cmp_pd(x, neg_half, _CMP_LT_OQ);
-            x = _mm256_add_pd(x, _mm256_and_pd(up, l[k]));
-            let down = _mm256_cmp_pd(x, half, _CMP_GE_OQ);
-            x = _mm256_sub_pd(x, _mm256_and_pd(down, l[k]));
-            w[k] = _mm256_add_pd(x, zero);
+    unsafe fn into_half_box(k: &Ortho, w: [V; 3]) -> [V; 3] {
+        [
+            into_half(k.l[0], w[0]),
+            into_half(k.l[1], w[1]),
+            into_half(k.l[2], w[2]),
+        ]
+    }
+
+    /// The lanes one box length away or more, per axis.
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn far_lanes(k: &Ortho, d: [V; 3]) -> [V; 3] {
+        let mut far = d;
+        for a in 0..3 {
+            far[a] = _mm256_cmp_pd(_mm256_andnot_pd(k.sign, d[a]), k.l[a], _CMP_GE_OQ);
         }
-        w
+        far
+    }
+
+    /// `kernel::ortho_wrap` on packed rows, or nothing when the group has
+    /// to take that call. Each lane meets the length in the same lane of
+    /// `k`. `run` is that of [`ortho_r2`].
+    #[target_feature(enable = "avx")]
+    #[inline]
+    unsafe fn ortho_wrap_packed(k: &Ortho, run: &mut u32, d: [V; 3]) -> Option<[V; 3]> {
+        if *run == 0 {
+            let far = far_lanes(k, d);
+            if _mm256_movemask_pd(_mm256_or_pd(_mm256_or_pd(far[0], far[1]), far[2])) == 0 {
+                return Some(into_half_box(k, d));
+            }
+            *run = super::ORTHO_FAR_RUN;
+        }
+        *run -= 1;
+        if out_of_fast(&k.l, k.images, k.sign, d) {
+            return None;
+        }
+        if let Some(image) = clear_image(k, d) {
+            // `-0.0` comes back as `+0.0`.
+            let zero = _mm256_setzero_pd();
+            return Some([
+                _mm256_add_pd(image[0], zero),
+                _mm256_add_pd(image[1], zero),
+                _mm256_add_pd(image[2], zero),
+            ]);
+        }
+        let far = far_lanes(k, d);
+        let mut w = d;
+        for a in 0..3 {
+            w[a] = _mm256_blendv_pd(d[a], floor_image(k.l[a], d[a]), far[a]);
+        }
+        Some(into_half_box(k, w))
     }
 
     #[target_feature(enable = "avx")]
@@ -1518,16 +1804,15 @@ mod avx {
         qs: &[[f64; 3]],
         out: &mut [f64],
     ) {
-        let k = Ortho::new(l);
+        let k = Ortho::axes(l);
         let frame = Frame::Ortho(l);
         let n = ps.len();
-        let mut i = 0;
+        let (mut i, mut run) = (0, 0);
         while i + 4 <= n {
             let d = diff4(qs.as_ptr().add(i).cast(), ps.as_ptr().add(i).cast());
-            if out_of_fast(&k.l, k.images, k.sign, d) {
-                pairs_far(frame, ps, qs, out, i, i + 4);
-            } else {
-                _mm256_storeu_pd(out.as_mut_ptr().add(i), ortho_r2(&k, d));
+            match ortho_r2(&k, &mut run, d) {
+                Some(r2) => _mm256_storeu_pd(out.as_mut_ptr().add(i), r2),
+                None => pairs_far(frame, ps, qs, out, i, i + 4),
             }
             i += 4;
         }
@@ -1536,17 +1821,16 @@ mod avx {
 
     #[target_feature(enable = "avx")]
     pub(super) unsafe fn ortho_many(l: [f64; 3], p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) {
-        let k = Ortho::new(l);
+        let k = Ortho::axes(l);
         let frame = Frame::Ortho(l);
         let pv = splat(p);
         let n = qs.len();
-        let mut i = 0;
+        let (mut i, mut run) = (0, 0);
         while i + 4 <= n {
             let d = diff4_from(qs.as_ptr().add(i).cast(), &pv);
-            if out_of_fast(&k.l, k.images, k.sign, d) {
-                many_far(frame, p, qs, out, i, i + 4);
-            } else {
-                _mm256_storeu_pd(out.as_mut_ptr().add(i), ortho_r2(&k, d));
+            match ortho_r2(&k, &mut run, d) {
+                Some(r2) => _mm256_storeu_pd(out.as_mut_ptr().add(i), r2),
+                None => many_far(frame, p, qs, out, i, i + 4),
             }
             i += 4;
         }
@@ -1555,13 +1839,10 @@ mod avx {
 
     #[target_feature(enable = "avx")]
     pub(super) unsafe fn ortho_wrap(l: [f64; 3], diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
-        let lv = splat(l);
-        let rv = splat([1.0 / l[0], 1.0 / l[1], 1.0 / l[2]]);
-        let images = _mm256_set1_pd(super::ORTHO_FAST_IMAGES);
-        let sign = _mm256_set1_pd(-0.0);
+        let k = Ortho::packed(l);
         let frame = Frame::Ortho(l);
         let n = diffs.len();
-        let mut i = 0;
+        let (mut i, mut run) = (0, 0);
         while i + 4 <= n {
             let src: *const f64 = diffs.as_ptr().add(i).cast();
             let d = [
@@ -1569,14 +1850,14 @@ mod avx {
                 _mm256_loadu_pd(src.add(4)),
                 _mm256_loadu_pd(src.add(8)),
             ];
-            if out_of_fast(&lv, images, sign, d) {
-                wrap_far(frame, diffs, out, i, i + 4);
-            } else {
-                let w = ortho_wrap_packed(&lv, &rv, d);
-                let dst: *mut f64 = out.as_mut_ptr().add(i).cast();
-                _mm256_storeu_pd(dst, w[0]);
-                _mm256_storeu_pd(dst.add(4), w[1]);
-                _mm256_storeu_pd(dst.add(8), w[2]);
+            match ortho_wrap_packed(&k, &mut run, d) {
+                Some(w) => {
+                    let dst: *mut f64 = out.as_mut_ptr().add(i).cast();
+                    _mm256_storeu_pd(dst, w[0]);
+                    _mm256_storeu_pd(dst.add(4), w[1]);
+                    _mm256_storeu_pd(dst.add(8), w[2]);
+                }
+                None => wrap_far(frame, diffs, out, i, i + 4),
             }
             i += 4;
         }
@@ -1746,34 +2027,177 @@ mod neon {
         bits[0] != u64::MAX || bits[1] != u64::MAX
     }
 
-    /// `abs(d) - L * round(abs(d) / L)`, squared in scalar order.
     #[inline]
     #[target_feature(enable = "neon")]
-    unsafe fn ortho_r2(
+    unsafe fn any(lanes: uint64x2_t) -> bool {
+        vmaxvq_u32(vreinterpretq_u32_u64(lanes)) != 0
+    }
+
+    /// Orthorhombic lanes: lengths, their reciprocals, and the lengths
+    /// clear of a tie.
+    #[derive(Clone, Copy)]
+    struct Ortho {
         l: [float64x2_t; 3],
         recip: [float64x2_t; 3],
-        d: [float64x2_t; 3],
-    ) -> float64x2_t {
-        let mut w = [vdupq_n_f64(0.0); 3];
+        clear: [float64x2_t; 3],
+    }
+
+    impl Ortho {
+        #[inline]
+        #[target_feature(enable = "neon")]
+        unsafe fn new(l: [f64; 3]) -> Self {
+            let (recip, clear) = super::ortho_scales(l);
+            Self {
+                l: each(l),
+                recip: each(recip),
+                clear: each(clear),
+            }
+        }
+    }
+
+    /// One value per vector.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn each(p: [f64; 3]) -> [float64x2_t; 3] {
+        [vdupq_n_f64(p[0]), vdupq_n_f64(p[1]), vdupq_n_f64(p[2])]
+    }
+
+    /// `d - L * floor(d * (1 / L) + 1/2)` per lane, or nothing when a lane
+    /// ends next to a tie.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn clear_image(k: &Ortho, d: [float64x2_t; 3]) -> Option<[float64x2_t; 3]> {
+        let half = vdupq_n_f64(0.5);
+        let mut w = d;
+        let mut clear = vdupq_n_u64(u64::MAX);
         for a in 0..3 {
-            let ax = vabsq_f64(d[a]);
-            let n = crate::kernel::neonf::round_away(vmulq_f64(ax, recip[a]));
-            w[a] = vsubq_f64(ax, vmulq_f64(l[a], n));
+            let n = vrndmq_f64(vaddq_f64(vmulq_f64(d[a], k.recip[a]), half));
+            w[a] = vsubq_f64(d[a], vmulq_f64(k.l[a], n));
+            clear = vandq_u64(clear, vcaltq_f64(w[a], k.clear[a]));
+        }
+        (vminvq_u32(vreinterpretq_u32_u64(clear)) != 0).then_some(w)
+    }
+
+    /// `kernel::wrap_half` per lane. An unselected lane adds `+0.0`, so
+    /// `-0.0` comes back as `+0.0`.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn wrap_half(d: float64x2_t, length: float64x2_t) -> float64x2_t {
+        let zero = vdupq_n_f64(0.0);
+        let half = vmulq_f64(vdupq_n_f64(0.5), length);
+        let far = vcageq_f64(d, length);
+        let mut w = d;
+        if any(far) {
+            let q = vaddq_f64(vdivq_f64(d, length), vdupq_n_f64(0.5));
+            let image = crate::kernel::neonf::floor_fast(q);
+            w = vbslq_f64(far, vsubq_f64(d, vmulq_f64(length, image)), d);
+        }
+        w = vaddq_f64(w, vbslq_f64(vcltq_f64(w, vnegq_f64(half)), length, zero));
+        vsubq_f64(w, vbslq_f64(vcgeq_f64(w, half), length, zero))
+    }
+
+    /// One axis of `kernel::ortho_dist2` for a lane less than one box
+    /// length away, and the lanes that are further.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn near_axis(l: float64x2_t, d: float64x2_t) -> (float64x2_t, uint64x2_t) {
+        let ax = vabsq_f64(d);
+        let bx = vsubq_f64(l, ax);
+        (vminq_f64(bx, ax), vcltzq_f64(bx))
+    }
+
+    /// Squares of rows less than one box apart, or nothing when a row is
+    /// further away.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn near_r2(k: &Ortho, d: [float64x2_t; 3]) -> Option<float64x2_t> {
+        let (x, far_x) = near_axis(k.l[0], d[0]);
+        let (y, far_y) = near_axis(k.l[1], d[1]);
+        let (z, far_z) = near_axis(k.l[2], d[2]);
+        if any(vorrq_u64(vorrq_u64(far_x, far_y), far_z)) {
+            return None;
+        }
+        Some(norm(x, y, z))
+    }
+
+    /// Squares of rows at any distance. Valid when [`out_of_fast`] is
+    /// false.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn far_r2(k: &Ortho, d: [float64x2_t; 3]) -> float64x2_t {
+        if let Some(image) = clear_image(k, d) {
+            return norm(image[0], image[1], image[2]);
+        }
+        let mut w = d;
+        for a in 0..3 {
+            let (length, far) = near_axis(k.l[a], d[a]);
+            w[a] = length;
+            if any(far) {
+                w[a] = vbslq_f64(far, wrap_half(d[a], k.l[a]), length);
+            }
         }
         norm(w[0], w[1], w[2])
     }
 
-    /// Floor wrap of one axis. `+0.0` turns `-0.0` into `+0.0`.
+    /// `kernel::ortho_dist2` per lane, or nothing when the group has to
+    /// take that call. `run` counts the groups that go without the test
+    /// for near rows, none at the start of a batch.
     #[inline]
     #[target_feature(enable = "neon")]
-    unsafe fn wrap_floor(d: float64x2_t, length: float64x2_t, recip: float64x2_t) -> float64x2_t {
-        let zero = vdupq_n_f64(0.0);
-        let half = vmulq_f64(vdupq_n_f64(0.5), length);
-        let q = vaddq_f64(vmulq_f64(d, recip), vdupq_n_f64(0.5));
-        let mut w = vsubq_f64(d, vmulq_f64(length, crate::kernel::neonf::floor_fast(q)));
-        w = vaddq_f64(w, vbslq_f64(vcltq_f64(w, vnegq_f64(half)), length, zero));
-        w = vsubq_f64(w, vbslq_f64(vcgeq_f64(w, half), length, zero));
-        vaddq_f64(w, zero)
+    unsafe fn ortho_r2(k: &Ortho, run: &mut u32, d: [float64x2_t; 3]) -> Option<float64x2_t> {
+        if *run == 0 {
+            if let Some(r2) = near_r2(k, d) {
+                return Some(r2);
+            }
+            *run = super::ORTHO_FAR_RUN;
+        }
+        *run -= 1;
+        if out_of_fast(k.l, d) {
+            return None;
+        }
+        Some(far_r2(k, d))
+    }
+
+    /// `kernel::ortho_wrap` per lane, or nothing when the group has to
+    /// take that call. `run` is that of [`ortho_r2`].
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn ortho_wrap(
+        k: &Ortho,
+        run: &mut u32,
+        d: [float64x2_t; 3],
+    ) -> Option<[float64x2_t; 3]> {
+        let mut near = false;
+        if *run == 0 {
+            let far = vorrq_u64(
+                vorrq_u64(vcageq_f64(d[0], k.l[0]), vcageq_f64(d[1], k.l[1])),
+                vcageq_f64(d[2], k.l[2]),
+            );
+            near = !any(far);
+            if !near {
+                *run = super::ORTHO_FAR_RUN;
+            }
+        }
+        if !near {
+            *run -= 1;
+            if out_of_fast(k.l, d) {
+                return None;
+            }
+            if let Some(image) = clear_image(k, d) {
+                // `-0.0` comes back as `+0.0`.
+                let zero = vdupq_n_f64(0.0);
+                return Some([
+                    vaddq_f64(image[0], zero),
+                    vaddq_f64(image[1], zero),
+                    vaddq_f64(image[2], zero),
+                ]);
+            }
+        }
+        Some([
+            wrap_half(d[0], k.l[0]),
+            wrap_half(d[1], k.l[1]),
+            wrap_half(d[2], k.l[2]),
+        ])
     }
 
     #[inline]
@@ -1848,12 +2272,8 @@ mod neon {
         let mut i = 0usize;
         match frame {
             Frame::Ortho(l) => {
-                let lv = [vdupq_n_f64(l[0]), vdupq_n_f64(l[1]), vdupq_n_f64(l[2])];
-                let rv = [
-                    vdupq_n_f64(1.0 / l[0]),
-                    vdupq_n_f64(1.0 / l[1]),
-                    vdupq_n_f64(1.0 / l[2]),
-                ];
+                let k = Ortho::new(l);
+                let mut run = 0;
                 while i + 2 <= n {
                     let q = load2(qs.as_ptr().add(i).cast());
                     let p = load2(ps.as_ptr().add(i).cast());
@@ -1862,11 +2282,11 @@ mod neon {
                         vsubq_f64(q[1], p[1]),
                         vsubq_f64(q[2], p[2]),
                     ];
-                    if out_of_fast(lv, d) {
+                    if let Some(r2) = ortho_r2(&k, &mut run, d) {
+                        vst1q_f64(out.as_mut_ptr().add(i), r2);
+                    } else {
                         out[i] = frame.dist2(sub(qs[i], ps[i]));
                         out[i + 1] = frame.dist2(sub(qs[i + 1], ps[i + 1]));
-                    } else {
-                        vst1q_f64(out.as_mut_ptr().add(i), ortho_r2(lv, rv, d));
                     }
                     i += 2;
                 }
@@ -1912,12 +2332,8 @@ mod neon {
         let mut i = 0usize;
         match frame {
             Frame::Ortho(l) => {
-                let lv = [vdupq_n_f64(l[0]), vdupq_n_f64(l[1]), vdupq_n_f64(l[2])];
-                let rv = [
-                    vdupq_n_f64(1.0 / l[0]),
-                    vdupq_n_f64(1.0 / l[1]),
-                    vdupq_n_f64(1.0 / l[2]),
-                ];
+                let k = Ortho::new(l);
+                let mut run = 0;
                 while i + 2 <= n {
                     let q = load2(qs.as_ptr().add(i).cast());
                     let d = [
@@ -1925,11 +2341,11 @@ mod neon {
                         vsubq_f64(q[1], pv[1]),
                         vsubq_f64(q[2], pv[2]),
                     ];
-                    if out_of_fast(lv, d) {
+                    if let Some(r2) = ortho_r2(&k, &mut run, d) {
+                        vst1q_f64(out.as_mut_ptr().add(i), r2);
+                    } else {
                         out[i] = frame.dist2(sub(qs[i], p));
                         out[i + 1] = frame.dist2(sub(qs[i + 1], p));
-                    } else {
-                        vst1q_f64(out.as_mut_ptr().add(i), ortho_r2(lv, rv, d));
                     }
                     i += 2;
                 }
@@ -1972,24 +2388,15 @@ mod neon {
         let mut i = 0usize;
         match frame {
             Frame::Ortho(l) => {
-                let lv = [vdupq_n_f64(l[0]), vdupq_n_f64(l[1]), vdupq_n_f64(l[2])];
-                let rv = [
-                    vdupq_n_f64(1.0 / l[0]),
-                    vdupq_n_f64(1.0 / l[1]),
-                    vdupq_n_f64(1.0 / l[2]),
-                ];
+                let k = Ortho::new(l);
+                let mut run = 0;
                 while i + 2 <= n {
                     let d = load2(diffs.as_ptr().add(i).cast());
-                    if out_of_fast(lv, d) {
+                    if let Some(w) = ortho_wrap(&k, &mut run, d) {
+                        store2(out.as_mut_ptr().add(i).cast(), w[0], w[1], w[2]);
+                    } else {
                         out[i] = frame.wrap(diffs[i]);
                         out[i + 1] = frame.wrap(diffs[i + 1]);
-                    } else {
-                        store2(
-                            out.as_mut_ptr().add(i).cast(),
-                            wrap_floor(d[0], lv[0], rv[0]),
-                            wrap_floor(d[1], lv[1], rv[1]),
-                            wrap_floor(d[2], lv[2], rv[2]),
-                        );
                     }
                     i += 2;
                 }
@@ -2019,6 +2426,7 @@ mod neon {
 
 #[cfg(test)]
 mod tests {
+    use super::{ORTHO_CLEAR_OF_TIE, ORTHO_FAST_IMAGES};
     use crate::Cell;
 
     /// Where the ordinary reduction gives up and the certified search
@@ -2322,6 +2730,74 @@ mod tests {
                     let one = cell.displacement(ps[k], qs[k]);
                     for a in 0..3 {
                         assert!(wout[k][a] == one[a], "{:?} {:?}", wout[k], one);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Next to a half-box tie and to the length clear of it, from one box
+    /// away to the image limit, every path names the image of the per-pair
+    /// call: the results have its bits.
+    #[test]
+    fn batches_equal_the_per_pair_calls_next_to_ties() {
+        let mut state = 0x510e_527f_ade6_82d1u64;
+        let mut unit = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        // Below a power of two the doubles are closer than above it, so the
+        // two images of such a length round differently.
+        let mut lengths = vec![[16.0, 1.0, 0.25]];
+        for _ in 0..7 {
+            lengths.push([0; 3].map(|_| 10.0 + 60.0 * unit()));
+        }
+        for l in lengths {
+            let cell = Cell::ortho(l[0], l[1], l[2]).unwrap();
+            for images in [1.0, 10.0, 1.0e3, 1.0e5, 0.999 * ORTHO_FAST_IMAGES] {
+                let diffs: Vec<[f64; 3]> = (0..403)
+                    .map(|k| {
+                        // Every second eight rows lie within one box.
+                        let images = if k % 16 < 8 { images } else { 1.0 };
+                        l.map(|length| {
+                            let odd = 2.0 * (images * unit()).floor() + 1.0;
+                            let from_tie = [0.0, 0.5, 1.0, 2.0][(4.0 * unit()) as usize];
+                            let from_tie = from_tie * (0.5 - ORTHO_CLEAR_OF_TIE);
+                            let side = if unit() < 0.5 { -1.0 } else { 1.0 };
+                            let mut d = length * (0.5 * odd + side * from_tie);
+                            let steps = (13.0 * unit()) as i32 - 6;
+                            for _ in 0..steps.abs() {
+                                d = if steps > 0 {
+                                    d.next_up()
+                                } else {
+                                    d.next_down()
+                                };
+                            }
+                            if unit() < 0.5 {
+                                -d
+                            } else {
+                                d
+                            }
+                        })
+                    })
+                    .collect();
+                let n = diffs.len();
+                let zeros = vec![[0.0; 3]; n];
+                for path in crate::simd::paths_to_compare() {
+                    let _guard = crate::simd::force(path);
+                    let (mut pairs, mut many) = (vec![0.0; n], vec![0.0; n]);
+                    let mut wraps = zeros.clone();
+                    crate::dist2_pairs(&cell, &zeros, &diffs, &mut pairs).unwrap();
+                    crate::dist2_many(&cell, [0.0; 3], &diffs, &mut many).unwrap();
+                    crate::wrap_many(&cell, &diffs, &mut wraps).unwrap();
+                    for (k, d) in diffs.iter().enumerate() {
+                        let want = cell.dist2([0.0; 3], *d).to_bits();
+                        assert_eq!(pairs[k].to_bits(), want, "{path:?} {l:?} {d:?}");
+                        assert_eq!(many[k].to_bits(), want, "{path:?} {l:?} {d:?}");
+                        let want = cell.displacement([0.0; 3], *d).map(f64::to_bits);
+                        assert_eq!(wraps[k].map(f64::to_bits), want, "{path:?} {l:?} {d:?}");
                     }
                 }
             }
