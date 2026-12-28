@@ -2,9 +2,9 @@
 
 <!-- towncrier release notes start -->
 
-## 0.4.0 - 2026-12-26
+## 0.4.0 - 2026-12-28
 
-Version 0.3.7 was never published. Its changes are part of this release.
+Use this version in place of 0.3.7, which stops linkcell 0.7.0 to 0.9.0 from compiling. The changes of 0.3.7 are part of this release.
 
 ### Added
 
@@ -13,8 +13,8 @@ In Python, `filter_shifted` warns once when it gets a box with a negative edge w
 `wrap_many_from_ase` wraps one batch from the lattice rows with the bits of `Cell::from_ase` and `wrap_many`, without the face widths a short batch would pay for.
 
 The default build enables `rgsafemath` beside `capi`.
-That feature requires rgsafemath-core 0.14.0.
-The rgsafemath-core 0.14.0 release publishes `batchgeom`.
+That feature takes rgsafemath-core 0.14, 0.15 or 0.16, so a project on 0.16 builds with one copy of it.
+It uses `batchgeom`, which came with 0.14.0.
 
 `MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. Every row is written, and an undecided row keeps the candidate the search kept. The ABI is minor version 1.
 
