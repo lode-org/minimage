@@ -2,7 +2,7 @@
 
 <!-- towncrier release notes start -->
 
-## 0.4.0 - 2026-12-26
+## 0.4.0 - 2026-12-28
 
 Version 0.3.7 was never published. Its changes are part of this release.
 
