@@ -79,3 +79,45 @@ fn wrap_many_from_ase_checks_the_buffer() {
         Err(minimage::Error::BufferSize)
     );
 }
+
+/// The constructor computes a slanted cell from error-free products, so a
+/// shortcut around it must not take the plain ones.
+#[test]
+fn wrap_many_from_ase_matches_the_built_cell_when_slanted() {
+    let mut s = 0x2545_f491_4f6c_dd1du64;
+    let mut u = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    };
+    // From upright through the slant of 1024, where the constructor
+    // changes, to edges a billion times as long as the cell is wide.
+    for k in 0..6000u32 {
+        let lean = match k % 3 {
+            0 => 10f64.powf(9.0 * (u() + 0.5)),
+            1 => 1024.0 * (1.0 + 0.01 * u()),
+            _ => 30.0 + 10.0 * u(),
+        };
+        let long = lean * (1.0 + 1e-3 * u());
+        let mut rows3 = [
+            [9.0 + u(), 0.3 * u(), 0.3 * u()],
+            [9.0 * long, 9.0 + u(), 0.3 * u()],
+            [u(), if k % 2 == 0 { 9.0 * lean } else { u() }, 9.0 + u()],
+        ];
+        rows3.rotate_left((k % 5) as usize % 3);
+        if k % 7 == 0 {
+            rows3[0] = rows3[0].map(|x| -x);
+        }
+        let Ok(cell) = Cell::from_ase(rows3) else {
+            continue;
+        };
+        let d = rows(u64::from(k) + 1, 9);
+        let (mut got, mut want) = (vec![[0.0; 3]; 9], vec![[0.0; 3]; 9]);
+        wrap_many_from_ase(&rows3, &d, &mut got).unwrap();
+        wrap_many(&cell, &d, &mut want).unwrap();
+        for (g, w) in got.iter().zip(&want) {
+            assert_eq!(g.map(f64::to_bits), w.map(f64::to_bits), "{rows3:?}");
+        }
+    }
+}

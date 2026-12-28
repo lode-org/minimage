@@ -77,6 +77,8 @@ The Python calls count along the vectors that the `Cell` was given. A box kept p
 
 `dist2_many`, `dist2_pairs`, and `wrap_many` on an orthorhombic cell return the same periodic image as the single-pair call, bit for bit, including next to a tie (a difference of an odd multiple of half an edge). Before, the AVX, AVX-512, and NEON batch kernels computed the image number by multiplying by the reciprocal of the edge, so within a few units in the last place of a tie a batch could pick the other of the two images that are equally near up to rounding. A wrapped row could then return that other image, and squared distances could differ in the last bits with a relative difference up to 2.0e-15 at half an edge and up to 1.6e-10 after 100,000 edges. On an AVX-512 CPU, the default build was not affected because the `rgsafemath` feature supplies its own AVX-512 kernels; the AVX and NEON kernels are the same with and without that feature.
 
+`wrap_many_from_ase` returns the bits of `Cell::from_ase` followed by `wrap_many` in a strongly slanted general cell too. `Cell::from_ase` computes the inverse of such a cell with error-free products, and the shortcut took the plain ones, so the last digits differed and a row beside a tie could come back as another image. The shortcut now leaves such a cell to `Cell::from_ase`.
+
 ## 0.3.6 - 2026-12-23
 
 ### Added

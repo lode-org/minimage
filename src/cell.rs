@@ -996,6 +996,14 @@ impl Cell {
         if det.abs() < 1e-18 {
             return None;
         }
+        // The constructor takes the normals and the determinant of a
+        // slanted cell from error-free products.
+        let off = larger(larger(lower, bx.abs()), larger(cx.abs(), cy.abs()));
+        let longest = larger(larger(ax.abs(), by.abs()), larger(cz.abs(), off));
+        let normal = [[bcx, bcy, bcz], [cax, cay, caz], [abx, aby, abz]];
+        if !slant::is_upright(longest, normal, det.abs()) {
+            return None;
+        }
         let invdet = 1.0 / det;
         Some(crate::fused::Frame::General(
             [[ax, ay, az], [bx, by, bz], [cx, cy, cz]],
