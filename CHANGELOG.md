@@ -13,7 +13,7 @@ In Python, `filter_shifted` warns once when it gets a box with a negative edge w
 `wrap_many_from_ase` wraps one batch from the lattice rows with the bits of `Cell::from_ase` and `wrap_many`, without the face widths a short batch would pay for.
 
 The default build enables `rgsafemath` beside `capi`.
-That feature takes rgsafemath-core 0.14 or 0.15, so a project on 0.15 builds with one copy of it.
+That feature takes rgsafemath-core 0.14, 0.15 or 0.16, so a project on 0.16 builds with one copy of it.
 It uses `batchgeom`, which came with 0.14.0.
 
 `MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. Every row is written, and an undecided row keeps the candidate the search kept. The ABI is minor version 1.
