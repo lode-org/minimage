@@ -4,7 +4,7 @@
 
 ## 0.4.0 - 2026-12-28
 
-Version 0.3.7 was never published. Its changes are part of this release.
+Use this version in place of 0.3.7, which stops linkcell 0.7.0 to 0.9.0 from compiling. The changes of 0.3.7 are part of this release.
 
 ### Added
 
