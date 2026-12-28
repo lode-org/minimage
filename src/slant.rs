@@ -65,15 +65,34 @@ pub(crate) const SLANT: f64 = 1024.0;
 /// The wrap then moves a squared length by about `1e-12` of itself.
 pub(crate) const FAR: f64 = 2048.0;
 
+/// Cube of the longest entry over the volume up to which the computed
+/// widths are more than noise.
+const ROOM: f64 = 2_147_483_648.0;
+
 /// Whether the volume and half the smallest width of a cell whose largest
 /// entry is `longest` put it outside the ordinary path. A volume below
 /// `2^-31 L^3` belongs to a cell past [`SLANT`] whose computed widths may
 /// be noise.
 #[inline(always)]
 pub(crate) fn is_slanted(longest: f64, half: f64, volume: f64) -> bool {
-    const ROOM: f64 = 2_147_483_648.0;
     let cube = longest * longest * longest;
     !((longest <= 2.0 * SLANT * half) & (cube <= ROOM * volume))
+}
+
+/// Whether [`is_slanted`] is sure to be false, from the face normals and so
+/// without the square roots of the widths. It leaves the last thousandth
+/// before [`SLANT`] open, which is more than the two computations differ by.
+#[inline(always)]
+pub(crate) fn is_upright(longest: f64, normal: [[f64; 3]; 3], volume: f64) -> bool {
+    const BELOW: f64 = 0.998 * SLANT * SLANT;
+    let cube = longest * longest * longest;
+    // A normal is at most `3 L^2` long, so this alone keeps the slant below
+    // 768. Most cells stop here.
+    if cube <= 256.0 * volume {
+        return true;
+    }
+    let reach2 = BELOW * (volume * volume);
+    (cube <= ROOM * volume) & normal.iter().all(|n| longest * longest * n2(*n) <= reach2)
 }
 
 /// Half a unit in the last place of `x`, rounded up.
