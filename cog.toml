@@ -44,6 +44,7 @@ docs = { changelog_title = "Documentation" }
 fix = { changelog_title = "Bug Fixes" }
 feat = { changelog_title = "Features" }
 revert = { changelog_title = "Reverts" }
+release = { changelog_title = "Releases", omit_from_changelog = true }
 
 [changelog]
 path = "CHANGELOG.md"
