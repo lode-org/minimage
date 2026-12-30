@@ -213,7 +213,7 @@ dependencies = [
 
 [[package]]
 name = "rgsafemath-core"
-version = "0.20.4"
+version = "0.20.5"
 
 [[package]]
 name = "sha2"
