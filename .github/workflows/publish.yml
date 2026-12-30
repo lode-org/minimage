@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: OmniPotentRPC/rgsafemath
-          ref: efe712f770d59911a5ef0425b3255df210f0788b # 0.20.2
+          ref: 114a5bf92e405199b89fbf21f67976b814a8aef4 # 0.20.4
           path: rgsafemath
       - name: The tag names the version and the wrap tag
         if: github.ref_type == 'tag'
