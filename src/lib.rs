@@ -111,6 +111,7 @@ mod nd_periodic;
 mod ortho;
 mod pairs;
 mod partial;
+mod primary;
 mod selling;
 mod simd;
 mod slant;

@@ -2,15 +2,19 @@
 
 <!-- towncrier release notes start -->
 
-## 0.3.7 - 2026-12-25
+## 0.4.0 - 2026-12-28
+
+Use this version in place of 0.3.7, which stops linkcell 0.7.0 to 0.9.0 from compiling. The changes of 0.3.7 are part of this release.
 
 ### Added
+
+In Python, `filter_shifted` warns once when it gets a box with a negative edge while a linkcell older than 0.10.0 is imported: update both together, because the two count such shifts in opposite directions. minimage only looks at what is already imported.
 
 `wrap_many_from_ase` wraps one batch from the lattice rows with the bits of `Cell::from_ase` and `wrap_many`, without the face widths a short batch would pay for.
 
 The default build enables `rgsafemath` beside `capi`.
-That feature requires rgsafemath-core 0.14.0.
-That release publishes `batchgeom`.
+That feature takes rgsafemath-core 0.14 through 0.20, so a project on 0.20 builds with one copy of it.
+It uses `batchgeom`, which came with 0.14.0.
 
 `MINIMAGE_STATUS_UNDECIDED` (5) is the status of a nearest-image batch of the loadable C ABI with an undecided row. Every row is written, and an undecided row keeps the candidate the search kept. The ABI is minor version 1.
 
@@ -18,13 +22,22 @@ That release publishes `batchgeom`.
 
 ### Changed
 
+**Breaking in Rust:** the public enum `Error` has the new case `UndecidedImage`. A `match` on `Error` without a wildcard does not compile until it has an arm for it. linkcell 0.7.0 to 0.9.0 have such a `match`. They ask for minimage 0.3, so Cargo keeps them on 0.3.6. Use linkcell 0.10.0 with this version.
+
+**Breaking in Rust:** `Error`, `FilterOut`, and `ImagePair` are `#[non_exhaustive]`, so a later error case or field breaks no build again. A `match` on `Error` in another crate needs a wildcard arm. Start a `FilterOut` from `FilterOut::default()`; an `ImagePair` comes only from the image list calls.
+
+**Breaking for a cell with a negative edge:** in C, C++, and Python, shifts, fractions, and ring centroids now count along the edge that the caller gave, where they counted along its positive. Code that turned them itself has to stop doing so. Do not combine this version with a linkcell older than 0.10.0 for such a cell: that linkcell counts along the positive edge, and `filter_shifted` then drops valid pairs without an error.
+
 The package manifest requires Rust 1.91.1.
 
 The tests for a restricted cell, for reduced tilts, and for a tie are relative to the cell, so the length unit no longer changes the image that a very small cell returns.
 
-The Euclidean batches and the C ABI report an undecided nearest image as an error, after they have written the candidate the search kept. C++ and Python return that candidate. A Rust `match` on `Error` without a wildcard needs an arm for `UndecidedImage`.
+The Euclidean batches and the C ABI report an undecided nearest image as an error, after they have written the candidate the search kept. C++ and Python return that candidate.
 
 ### Fixed
+
+Closing or merging a pull request cancels the workflow runs of that pull request.
+The run that the close starts does no job.
 
 The Pages workflow gives `pages: write` and `id-token: write` to the deploy job alone.
 The build job keeps read access.
@@ -39,16 +52,14 @@ A forced path stays on its own kernel, and the rgsafemath-core kernels store the
 
 The C ABI symbol check reads the cdylib under `CARGO_BUILD_TARGET`.
 
+The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
+
 The cargo linker check reads `build.ninja` and `meson-info`.
 When minimage is a subproject, Meson passes the top-level build.
 
-The C ABI export test reads the cdylib under `CARGO_BUILD_TARGET`.
-
-The CMake build copies Cargo outputs from under `CARGO_BUILD_TARGET`.
-
 `is_minkowski_reduced` and `minkowski_reduce` compare lengths relative to the cell, so the length unit no longer changes the answer: a hexagonal prism with edges of 1000 was reported as not reduced. The reduction of a cell at the limit of the inequalities no longer runs 10,000 rounds.
 
-`ring_centroid` averages each bead at its image nearest to bead 0 in a cell of any shape. It rounded the fractional differences before, so in a slanted cell the centre could be half a cell off without an error. An undecided image with a finite candidate keeps that candidate, and the mean follows it. `Error::UndecidedImage` is the result in Rust, C, C++, and Python when the inputs are finite and the candidate is not.
+`ring_centroid` averages each bead at its image nearest to bead 0 in a cell of any shape. It rounded the fractional differences before, so in a slanted cell the centre could be half a cell off without an error. An undecided image with a finite candidate keeps that candidate, and the mean follows it. `Error::UndecidedImage` is the result in Rust, C, C++, and Python when the inputs are finite and the candidate is not. The centre lies inside the cell: in a box `(x - origin) / edge` is in `[0, 1)` also for a mean that is within rounding of a face.
 
 The Euclidean nearest image of a strongly slanted cell is the nearest one. The reduction of the lattice stopped against a tolerance that grew with the longest vector, so at a slant of `1e5` it could leave out a neighbour, and an image came back up to 1.7 length units too long. Past a slant of 1024, or a difference of hundreds of cells, minimage now reduces the lattice and evaluates the image with error-free sums and products. The error-free operations follow `rgsafemath`.
 
@@ -57,6 +68,16 @@ The face widths and the inverse of a strongly slanted cell keep their digits. Th
 `reduce_tilts` reduces a tilt of any size. It stopped after 20 shifts and returned the cell with its tilts still large, left a tilt up to 0.1 percent past half an edge, and shifted away from the cell when an edge pointed along a negative axis. A cell whose reduced edges need `2^53` or more copies of an edge is now `Error::BadBox`.
 
 `dist2_euclidean_pairs_warm` returns `Error::ImageShiftOverflow` for a shift that does not fit `i32`. It stored a clamped shift before, which named another image.
+
+The C calls count along the edges of the caller's `mi_cell`. A box is stored with positive edges, and for an `mi_cell` that the caller filled with a negative edge the shifts and fractions followed the stored edge: `minimage_filter_shifted` dropped valid pairs, `minimage_pairs_within_images` and `minimage_visit_pairs_within_images` returned a shift of the wrong sign, `minimage_fixed_many` and `minimage_fixed32_many` returned `1 - s` for `s`, and `minimage_ring_centroid` placed the centre in the neighbouring cell. `minimage_cell_from_vectors`, `minimage_cell_from_ase`, `minimage_cell_from_con`, `minimage_cell_from_vesin`, `minimage_cell_from_lammps`, and `minimage_cell_from_lammps_bounds`, with the C++ `minimage::Cell` built on them, wrote a negative edge of a box as its positive, so the shifts did not fit the rows that the caller gave. They now write the edge as given, and shifts, fractions, and ring centroids of such a cell count along it. `mi_cell.ax` is then negative, where it was the length of the edge. A caller that turned these shifts itself has to stop doing so. Distances do not change. A Rust `Cell` stores such an edge as positive, as before.
+
+`minimage_lattice_wrap_points` folds a point into the cell that the given vectors span. For a box with a negative edge it folded along the stored positive edge, so with `a = (-10, 0, 0)` the point `-0.5` inside the cell moved to `9.5`. A host that computes fractions from the positive edges in `minimage_lattice_info` now finds them in `(-1, 0]` for such an edge. A point exactly on the upper face now always moves to the lower one, which rounding prevented for some edges, such as 49, and for some origins other than zero, and a point inside the cell keeps its bits in a sheared cell and for a zero with a sign as well.
+
+The Python calls count along the vectors that the `Cell` was given. A box kept positive edges only, so with a negative edge `filter_shifted` dropped valid pairs without an error when the shifts counted along the caller's rows, `pairs_within_images` returned a shift of the wrong sign for them, `Cell.fixed` and `Cell.fixed32` with their `_many` forms returned `1 - s` for the fraction `s`, and `ring_centroid` placed the centre in the neighbouring cell. `Cell.a`, `b`, `c`, `h`, and `hinv` now return a negative edge as it was given, where they returned its positive, and every shift, fraction, and ring centroid follows it. This holds for each constructor that takes vectors or lengths along the axes, for `PartialCell.full`, and for `reduce_tilts` and `to_restricted`. A caller that turned these shifts itself, or that read an edge length from `Cell.h`, has to change that. Distances, displacements, and wraps do not change, and neither does a sheared cell, which always kept its vectors. A Rust `Cell` still stores such an edge as positive.
+
+`dist2_many`, `dist2_pairs`, and `wrap_many` on an orthorhombic cell return the same periodic image as the single-pair call, bit for bit, including next to a tie (a difference of an odd multiple of half an edge). Before, the AVX, AVX-512, and NEON batch kernels computed the image number by multiplying by the reciprocal of the edge, so within a few units in the last place of a tie a batch could pick the other of the two images that are equally near up to rounding. A wrapped row could then return that other image, and squared distances could differ in the last bits with a relative difference up to 2.0e-15 at half an edge and up to 1.6e-10 after 100,000 edges. On an AVX-512 CPU, the default build was not affected because the `rgsafemath` feature supplies its own AVX-512 kernels; the AVX and NEON kernels are the same with and without that feature.
+
+`wrap_many_from_ase` returns the bits of `Cell::from_ase` followed by `wrap_many` in a strongly slanted general cell too. `Cell::from_ase` computes the inverse of such a cell with error-free products, and the shortcut took the plain ones, so the last digits differed and a row beside a tie could come back as another image. The shortcut now leaves such a cell to `Cell::from_ase`.
 
 ## 0.3.6 - 2026-12-23
 

@@ -35,8 +35,9 @@ impl Rng {
 }
 
 fn row_add(h: &mut [[i64; 3]; 3], i: usize, j: usize, k: i64) {
-    for c in 0..3 {
-        h[i][c] += k * h[j][c];
+    let src = h[j];
+    for (dst, s) in h[i].iter_mut().zip(src) {
+        *dst += k * s;
     }
 }
 

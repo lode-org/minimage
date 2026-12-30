@@ -261,6 +261,10 @@ typedef struct minimage_caps {
  *
  * Stores lattice vectors `a`, `b`, `c` (columns of `H`) and origin
  * `(ox, oy, oz)` in consistent Cartesian length units.
+ *
+ * A negative edge is allowed. Every integer shift and every fraction that
+ * a `minimage_*` call takes or returns counts along `a`, `b`, and `c` as
+ * they stand in this struct.
  */
 typedef struct mi_cell {
     /**
@@ -365,7 +369,9 @@ typedef struct minimage_lattice_info {
     /**
      * The stored lattice vectors a, b, c, row-major. An orthorhombic
      * lattice stores each periodic vector with a positive diagonal
-     * entry, whatever sign it was built with. The vector of an open
+     * entry, whatever sign it was built with;
+     * `minimage_lattice_wrap_points` still wraps along the vector as it
+     * was built. The vector of an open
      * axis is carried as given and never read.
      */
     double rows[9];
@@ -574,6 +580,9 @@ int32_t minimage_capabilities(struct minimage_caps *out);
  * Fill `out` from an ASE-style row-major 3x3 cell (`[a, b, c]`) in
  * consistent length units. `origin` defaults to zero when `NULL`.
  *
+ * `out` holds the rows as given, also a negative edge of a box, so the
+ * shifts and fractions of the other calls count along them.
+ *
  * Returns `0` on success, or `1` on failure (null `rows`/`out` or
  * singular / non-finite cell).
  *
@@ -588,7 +597,8 @@ int minimage_cell_from_ase(const double *rows,
 
 /**
  * Fill `out` from a CON 3x3 lattice (rows `a`, `b`, `c`) with origin
- * defaulting to zero.
+ * defaulting to zero. The rows are kept as `minimage_cell_from_ase` keeps
+ * them.
  *
  * Returns `0` on success, or `1` on failure.
  *
@@ -602,6 +612,10 @@ int minimage_cell_from_con(const double *rows, struct mi_cell *out);
  * Fill `out` from CON lengths (`boxl` in length units) and
  * crystallographic angles (`angles_deg` `[alpha, beta, gamma]` in
  * degrees). Origin defaults to zero.
+ *
+ * The lengths and angles leave the orientation open. `out` holds `a` along
+ * x and `b` in the xy plane, so the shifts and fractions of the other calls
+ * count along these vectors and not along those of a rotated cell.
  *
  * Returns `0` on success, or `1` on failure (null pointer, non-positive
  * length, or degenerate angles).
@@ -636,6 +650,12 @@ int minimage_cell_from_con_box_exact(const double *boxl,
  * and tilt factors `xy, xz, yz` in consistent length units.
  *
  * Expects tilt-padded dump bounds (`xlo_bound, xhi_bound, ...`).
+ *
+ * `out` holds `a = (lx, 0, 0)`, `b = (xy, ly, 0)`, and `c = (xz, yz, lz)`,
+ * where `lx` and `ly` are the spans less the padding for the tilts. A
+ * negative length stays negative, and the shifts and fractions of the
+ * other calls count along these vectors.
+ *
  * Returns `0` on success, or `1` on failure (`out == NULL` or singular
  * / non-finite cell; inspect `minimage_last_error()` on this thread).
  */
@@ -653,6 +673,11 @@ int minimage_cell_from_lammps(double xlo,
 /**
  * Fill `out` from LAMMPS dump bound spans, tilts, and bound origins,
  * all in consistent length units.
+ *
+ * `out` holds `a = (lx, 0, 0)`, `b = (xy, ly, 0)`, and `c = (xz, yz, lz)`,
+ * where `lx` and `ly` are the spans less the padding for the tilts. A
+ * negative length stays negative, and the shifts and fractions of the
+ * other calls count along these vectors.
  *
  * Returns `0` on success, or `1` on failure (`out == NULL` or singular
  * / non-finite cell; inspect `minimage_last_error()` on this thread).
@@ -672,6 +697,9 @@ int minimage_cell_from_lammps_bounds(double xspan,
  * Fill `out` from lattice vectors `a`, `b`, `c` and `origin`, all in
  * consistent length units.
  *
+ * `out` holds the vectors as given, also a negative edge of a box, so the
+ * shifts and fractions of the other calls count along them.
+ *
  * Returns `0` on success, or `1` on failure (null pointer or singular
  * / non-finite cell; inspect `minimage_last_error()` on this thread).
  *
@@ -688,7 +716,8 @@ int minimage_cell_from_vectors(const double *a,
 
 /**
  * Fill `out` from a vesin 3x3 box (rows `a`, `b`, `c`) with origin
- * defaulting to zero.
+ * defaulting to zero. The rows are kept as `minimage_cell_from_ase` keeps
+ * them.
  *
  * Returns `0` on success, or `1` on failure.
  *
@@ -822,6 +851,8 @@ int minimage_dist2_euclidean_pairs(const struct mi_cell *simbox,
  * of each pair's image from the previous call, zeros to start, updated
  * in place. A pair whose stored image still lies in the Voronoi cell
  * skips the search; its distance equals the full search to rounding.
+ * A box, which is a cell with right angles along x, y, and z, needs no
+ * stored shift and leaves `images` as it was.
  *
  * Returns as `minimage_dist2_euclidean_many` does, and `1` as well when a
  * shift does not fit `int32_t`, which a far difference in a slanted cell
@@ -1034,6 +1065,9 @@ double minimage_face_spacing(const double *cell, int axis);
  * output buffer holds at least `n` entries. `out_vector` may be `NULL`;
  * when non-null, it receives `q + H S - p` in cell length units.
  *
+ * `H` holds the vectors of `simbox`, so a shift along a negative edge
+ * counts along that edge. Every `int32_t` shift is accepted.
+ *
  * Returns `0` on success, or `1` on failure (null required pointer,
  * invalid `simbox`, or an atom index `>= n_atoms`).
  *
@@ -1075,6 +1109,7 @@ int minimage_fixed32_many(const struct mi_cell *simbox,
 /**
  * Fixed-point fractional coordinates of `n` packed positions: three
  * `uint64_t` per position, each fraction as `round(s * 2^52) * 2^12`.
+ * `s` counts along the vectors of `simbox`, also along a negative edge.
  *
  * # Safety
  *
@@ -1103,8 +1138,10 @@ const char *minimage_last_error(void);
  * `edges` is three doubles. `periodic` is three `uint32_t`, nonzero for
  * a periodic axis, or null for all three periodic. `origin` is three
  * doubles, or null for zero. A negative edge is stored as its
- * magnitude: `-L` and `L` span one lattice. The edge of an open axis is
- * carried and never read.
+ * magnitude: `-L` and `L` span one lattice. Only
+ * `minimage_lattice_wrap_points` still follows the sign, because the two
+ * span different cells. The edge of an open axis is carried and never
+ * read.
  *
  * Returns `MINIMAGE_STATUS_OK` and writes a handle to `*out`, to be
  * released with `minimage_lattice_free`. On failure `*out` is null:
@@ -1298,6 +1335,14 @@ int32_t minimage_lattice_wrap_pairs(const struct minimage_lattice *lattice,
  * from the origin, is in `[0, 1)` to within rounding. A point already
  * inside is returned bit for bit, and the coordinate along an open axis
  * is never changed. `out` may be `points`.
+ *
+ * Where a face is perpendicular to its axis, as every face of a box is,
+ * the range holds exactly for `(x - origin) / edge` in double precision.
+ * A point within rounding of such a face goes to the lower one.
+ *
+ * The vectors are those that the lattice was built with. With the edge
+ * `-L` along x, from an origin at zero, a wrapped point has x in
+ * `(-L, 0]`, although `minimage_lattice_info` shows the edge as `L`.
  *
  * Returns `MINIMAGE_STATUS_OK`, or `MINIMAGE_STATUS_NULL_POINTER`,
  * `MINIMAGE_STATUS_BAD_COUNT`, or `MINIMAGE_STATUS_BAD_OVERLAP` for a
@@ -1515,11 +1560,16 @@ int minimage_reduce_pairs(const int *pairs, size_t n, int *out, size_t *out_n);
  *
  * `xyz` is bead-major `(beads * atoms, 3)`. Each bead counts at its image
  * nearest to bead 0, for any cell shape, and `out` receives `atoms`
- * positions inside the primary cell. Returns `0` on success, or `1` on
- * failure (`beads == 0`, `atoms == 0`, null pointer, integer overflow in
- * `beads * atoms`, invalid `simbox`, or a nearest image with no finite
- * candidate). An undecided image keeps its candidate. `out` is written on
- * success only.
+ * positions inside the primary cell, which runs from the origin along the
+ * vectors of `simbox`, also along a negative edge. Where a face is
+ * perpendicular to its axis, as every face of a box is, the range holds
+ * exactly for `(x - origin) / edge` in double precision, and a mean within
+ * rounding of the face goes to the lower one.
+ *
+ * Returns `0` on success, or `1` on failure (`beads == 0`, `atoms == 0`,
+ * null pointer, integer overflow in `beads * atoms`, invalid `simbox`, or
+ * a nearest image with no finite candidate). An undecided image keeps its
+ * candidate. `out` is written on success only.
  *
  * # Safety
  *

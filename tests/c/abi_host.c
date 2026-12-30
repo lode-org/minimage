@@ -295,14 +295,18 @@ static void check_full(const double *rows, const char *name) {
     CHECK(info.periodic[0] == 1 && info.periodic[1] == 1);
     CHECK(info.periodic[2] == 1);
 
-    /* The direct cell, from the caller's rows: the library normalises it
-     * the same way, so both report one set of vectors. */
+    /* The direct cell keeps the caller's rows. The lattice reports the edges
+     * of a box as positive, and any other rows as given. */
     mi_cell cell;
     CHECK(direct.cell_from_vectors(rows, rows + 3, rows + 6, origin, &cell) ==
           0);
     const double reported[9] = {cell.ax, cell.ay, cell.az, cell.bx, cell.by,
                                 cell.bz, cell.cx, cell.cy, cell.cz};
-    CHECK(memcmp(reported, info.rows, sizeof reported) == 0);
+    CHECK(memcmp(reported, rows, sizeof reported) == 0);
+    for (size_t k = 0; k < 9; ++k) {
+        CHECK(info.rows[k] ==
+              (info.orthorhombic == 1 ? fabs(rows[k]) : rows[k]));
+    }
     if (info.orthorhombic == 1) {
         CHECK(info.rows[0] > 0.0 && info.rows[4] > 0.0 && info.rows[8] > 0.0);
         CHECK(info.widths[0] == info.rows[0]);
@@ -359,7 +363,8 @@ static void check_full(const double *rows, const char *name) {
     if (info.orthorhombic == 1) {
         for (size_t k = 0; k < N; ++k) {
             for (size_t c = 0; c < 3; ++c) {
-                const double x = out[3 * k + c] - origin[c];
+                const double sign = rows[4 * c] < 0.0 ? -1.0 : 1.0;
+                const double x = sign * (out[3 * k + c] - origin[c]);
                 CHECK(x >= 0.0 && x < info.rows[4 * c]);
             }
         }
@@ -409,10 +414,11 @@ static void check_mixed(const double *rows, const uint32_t *periodic,
         for (size_t k = 0; k < N; ++k) {
             for (size_t c = 0; c < 3; ++c) {
                 const double x = folded[3 * k + c];
+                const double sign = rows[4 * c] < 0.0 ? -1.0 : 1.0;
                 if (periodic[c] == 0) {
                     CHECK(x == ps[3 * k + c]);
                 } else {
-                    CHECK(x >= 0.0 && x < info.rows[4 * c]);
+                    CHECK(sign * x >= 0.0 && sign * x < info.rows[4 * c]);
                 }
             }
         }

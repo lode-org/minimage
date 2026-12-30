@@ -40,7 +40,9 @@ pub const MAX_IMAGE_COUNT: i64 = 64 * 64 * 64;
 
 /// One periodic image of pair `(i, j)` within the cutoff.
 ///
-/// `d` is `(p_i - p_j) - H shift`, and `dist2` is `|d|^2`.
+/// `d` is `(p_i - p_j) - H shift`, and `dist2` is `|d|^2`. A later
+/// release may add a field.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImagePair {
     /// Source atom index (`0 <= i < n`).
@@ -148,7 +150,7 @@ pub fn image_extents(cell: &Cell, periodic: [bool; 3], cutoff: f64) -> Result<[i
 }
 
 #[inline(always)]
-fn positive_half_space(sa: i32, sb: i32, sc: i32) -> bool {
+pub(crate) fn positive_half_space([sa, sb, sc]: [i32; 3]) -> bool {
     sa > 0 || (sa == 0 && (sb > 0 || (sb == 0 && sc > 0)))
 }
 
@@ -181,6 +183,9 @@ fn image_center(fractional: f64, extent: i32) -> Result<i32, Error> {
 /// `sa == 0 && sb > 0`, or `sa == 0 && sb == 0 && sc > 0`) are emitted.
 /// When `half` is `false`, all `i, j` in `0..xyz.len()` are visited
 /// (excluding the zero self-shift `i == j && shift == [0, 0, 0]`).
+///
+/// `shift` counts along [`Cell::a`], [`Cell::b`], and [`Cell::c`], which a
+/// box built from a negative edge stores positive.
 ///
 /// Returns the total number of emitted pair images.
 ///
@@ -308,7 +313,7 @@ where
                         }
                         if same_atom
                             && ((sa == 0 && sb == 0 && sc == 0)
-                                || (half && !positive_half_space(sa, sb, sc)))
+                                || (half && !positive_half_space([sa, sb, sc])))
                         {
                             continue;
                         }

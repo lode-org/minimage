@@ -220,13 +220,23 @@ result is stored. The AVX-512 wrap figure is the four-wide kernel.
 </p>
 
 <p>
-The vector form now keeps those lanes. While <code>|d| / L</code> is below one
-million, the square is <code>abs(d) - L * round(abs(d) / L)</code> and the wrap
-is the floor form, then <code>+0.0</code> so <code>-0.0</code> comes back as <code>+0.0</code>. Both
-match the scalar bits. Past that quotient the group still runs
-scalar. <code>MINIMAGE_SIMD</code> still forces a path for tests. With the
-variable unset, <code>simd_path()</code> is the native path. On this CPU that is
-AVX-512, which is the <code>default</code> column below.
+The vector form keeps those lanes while <code>|d| / L</code> is below one million.
+When every difference in a group lies within one box length on every
+axis, the group takes the steps of the single-pair call with no image
+number: the squared length uses the shorter of <code>|d|</code> and <code>L - |d|</code>, and
+a wrap uses the two comparisons with half an edge. When a group holds a
+row further away, the image number is the multiplication
+<code>floor(d * (1 / L) + 1/2)</code>; if any wrapped length then lies within
+<code>2^-30 L</code> of half an edge, or above, the group takes the division and
+comparisons of the single-pair call (<code>kernel::wrap_half</code>) instead, since
+further from a tie both give the same image number. The eight groups
+after a group with a far row skip the near-row test because far rows
+come in runs, and the far-row form writes the same bits for near rows.
+Every row matches the bits of the single-pair call, including next to a
+tie, and a wrap still returns <code>+0.0</code> for <code>-0.0</code>. Past a quotient of one
+million, the group still runs scalar. <code>MINIMAGE_SIMD</code> still forces a
+path for tests. With the variable unset, <code>simd_path()</code> is the native
+path. On this CPU that is AVX-512, which is the <code>default</code> column below.
 </p>
 
 <p>
@@ -316,6 +326,86 @@ kernels beat scalar. <code>main</code> still bails the group, so its packed
 kernels stay slower than scalar. Its <code>dist2_ortho_diffs</code> is a few
 percent faster than the column here. That kernel already won, and the
 shared rounding is unchanged.
+</p>
+
+<p>
+The table above was measured with the form that took the image number
+from the reciprocal alone. A comparison with the tie-checked form on
+another CPU (Ryzen 9 9950X, one thread, built without the <code>rgsafemath</code>
+feature, least of three rounds) gives the time ratios below (new divided
+by former); other work ran on the machine, so ratios within a tenth of
+one say nothing. Four row kinds were timed: "one box" has both positions
+uniform inside the box; "far" has both uniform within three box lengths
+of the origin; "mixed" matches "one box" with one position in fifty
+placed two box lengths away; and "lattice" puts positions on a 16 by 16
+by 16 lattice, where many differences are exactly half an edge. Here
+"dist2" covers <code>dist2_many</code> and <code>dist2_pairs</code>, and "wrap" is <code>wrap_many</code>
+(on AVX-512, still the four-wide kernel).
+</p>
+
+<table>
+
+
+<colgroup>
+<col  class="org-left">
+
+<col  class="org-left">
+
+<col  class="org-left">
+
+<col  class="org-left">
+
+<col  class="org-right">
+</colgroup>
+<thead>
+<tr>
+<th scope="col" class="org-left">rows</th>
+<th scope="col" class="org-left">dist2, AVX and AVX2</th>
+<th scope="col" class="org-left">wrap, AVX and AVX2</th>
+<th scope="col" class="org-left">dist2, AVX-512</th>
+<th scope="col" class="org-right">wrap, AVX-512 path</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="org-left">one box</td>
+<td class="org-left">0.55 to 0.58</td>
+<td class="org-left">0.42 to 0.43</td>
+<td class="org-left">0.93 to 0.96</td>
+<td class="org-right">0.42</td>
+</tr>
+
+<tr>
+<td class="org-left">lattice</td>
+<td class="org-left">0.55 to 0.60</td>
+<td class="org-left">0.39 to 0.42</td>
+<td class="org-left">0.84 to 0.86</td>
+<td class="org-right">0.39</td>
+</tr>
+
+<tr>
+<td class="org-left">mixed</td>
+<td class="org-left">0.80 to 0.94</td>
+<td class="org-left">0.49 to 0.50</td>
+<td class="org-left">1.26 to 1.31</td>
+<td class="org-right">0.52</td>
+</tr>
+
+<tr>
+<td class="org-left">far</td>
+<td class="org-left">0.97 to 1.09</td>
+<td class="org-left">0.49 to 0.57</td>
+<td class="org-left">1.20 to 1.24</td>
+<td class="org-right">0.50</td>
+</tr>
+</tbody>
+</table>
+
+<p>
+The exact image costs up to a third for far or mixed distances on
+AVX-512, while the other cases take the same time or less. The default
+build takes its AVX-512 distances and wraps from rgsafemath-core, and
+those did not change.
 </p>
 
 <p>

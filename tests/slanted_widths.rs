@@ -41,9 +41,10 @@ fn widths_of_a_slanted_cell_are_exact() {
             }
             tried += 1;
             let (k, l) = (int(shear), int(shear));
-            for c in 0..3 {
-                h[1][c] += k * h[0][c];
-                h[2][c] += l * h[0][c];
+            let [a, b, c] = &mut h;
+            for ((bi, ci), ai) in b.iter_mut().zip(c.iter_mut()).zip(a.iter()) {
+                *bi += k * *ai;
+                *ci += l * *ai;
             }
             let got = cell(h).widths();
             let normal = [cross(h[1], h[2]), cross(h[2], h[0]), cross(h[0], h[1])];

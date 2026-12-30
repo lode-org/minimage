@@ -26,11 +26,23 @@ pub(crate) fn dist2(lat: &Lattice, a: [u32; 3], b: [u32; 3]) -> f64 {
 /// `out[k] = round32(fold.fixed(rs[k]))`, through the 64-bit fold in
 /// chunks that stay on the stack.
 pub(crate) fn fixed32_many(fold: &Fold, rs: &[[f64; 3]], out: &mut [[u32; 3]]) {
+    fixed32_many_after(fold, rs, out, |_| {});
+}
+
+/// [`fixed32_many`] with `edit` applied to the 64-bit fractions before
+/// they are rounded: half-up rounding does not commute with negation.
+pub(crate) fn fixed32_many_after(
+    fold: &Fold,
+    rs: &[[f64; 3]],
+    out: &mut [[u32; 3]],
+    edit: impl Fn(&mut [[u64; 3]]),
+) {
     const CHUNK: usize = 256;
     let mut wide = [[0u64; 3]; CHUNK];
     for (r, o) in rs.chunks(CHUNK).zip(out.chunks_mut(CHUNK)) {
         let w = &mut wide[..r.len()];
         crate::fixed::fixed_many(fold, r, w);
+        edit(w);
         for (dst, src) in o.iter_mut().zip(w.iter()) {
             *dst = [to_fixed32(src[0]), to_fixed32(src[1]), to_fixed32(src[2])];
         }

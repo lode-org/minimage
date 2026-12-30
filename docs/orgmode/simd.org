@@ -119,13 +119,23 @@ scalar 0.179, AVX 0.099, AVX-512 0.087; wrap scalar 0.181, AVX 0.141,
 AVX-512 0.141. The AoS shuffle is faster than scalar when the vector
 result is stored. The AVX-512 wrap figure is the four-wide kernel.
 
-The vector form now keeps those lanes. While =|d| / L= is below one
-million, the square is =abs(d) - L * round(abs(d) / L)= and the wrap
-is the floor form, then =+0.0= so =-0.0= comes back as =+0.0=. Both
-match the scalar bits. Past that quotient the group still runs
-scalar. =MINIMAGE_SIMD= still forces a path for tests. With the
-variable unset, =simd_path()= is the native path. On this CPU that is
-AVX-512, which is the =default= column below.
+The vector form keeps those lanes while =|d| / L= is below one million.
+When every difference in a group lies within one box length on every
+axis, the group takes the steps of the single-pair call with no image
+number: the squared length uses the shorter of =|d|= and =L - |d|=, and
+a wrap uses the two comparisons with half an edge. When a group holds a
+row further away, the image number is the multiplication
+=floor(d * (1 / L) + 1/2)=; if any wrapped length then lies within
+=2^-30 L= of half an edge, or above, the group takes the division and
+comparisons of the single-pair call (=kernel::wrap_half=) instead, since
+further from a tie both give the same image number. The eight groups
+after a group with a far row skip the near-row test because far rows
+come in runs, and the far-row form writes the same bits for near rows.
+Every row matches the bits of the single-pair call, including next to a
+tie, and a wrap still returns =+0.0= for =-0.0=. Past a quotient of one
+million, the group still runs scalar. =MINIMAGE_SIMD= still forces a
+path for tests. With the variable unset, =simd_path()= is the native
+path. On this CPU that is AVX-512, which is the =default= column below.
 
 The machine is a KVM guest, Intel Xeon family 6 model 207, eight
 cores, AVX-512F and AVX-512DQ. Times are medians of five process
@@ -146,6 +156,31 @@ kernels beat scalar. =main= still bails the group, so its packed
 kernels stay slower than scalar. Its =dist2_ortho_diffs= is a few
 percent faster than the column here. That kernel already won, and the
 shared rounding is unchanged.
+
+The table above was measured with the form that took the image number
+from the reciprocal alone. A comparison with the tie-checked form on
+another CPU (Ryzen 9 9950X, one thread, built without the =rgsafemath=
+feature, least of three rounds) gives the time ratios below (new divided
+by former); other work ran on the machine, so ratios within a tenth of
+one say nothing. Four row kinds were timed: "one box" has both positions
+uniform inside the box; "far" has both uniform within three box lengths
+of the origin; "mixed" matches "one box" with one position in fifty
+placed two box lengths away; and "lattice" puts positions on a 16 by 16
+by 16 lattice, where many differences are exactly half an edge. Here
+"dist2" covers =dist2_many= and =dist2_pairs=, and "wrap" is =wrap_many=
+(on AVX-512, still the four-wide kernel).
+
+| rows    | dist2, AVX and AVX2 | wrap, AVX and AVX2 | dist2, AVX-512 | wrap, AVX-512 path |
+|---------+---------------------+--------------------+----------------+--------------------|
+| one box | 0.55 to 0.58        | 0.42 to 0.43       | 0.93 to 0.96   | 0.42               |
+| lattice | 0.55 to 0.60        | 0.39 to 0.42       | 0.84 to 0.86   | 0.39               |
+| mixed   | 0.80 to 0.94        | 0.49 to 0.50       | 1.26 to 1.31   | 0.52               |
+| far     | 0.97 to 1.09        | 0.49 to 0.57       | 1.20 to 1.24   | 0.50               |
+
+The exact image costs up to a third for far or mixed distances on
+AVX-512, while the other cases take the same time or less. The default
+build takes its AVX-512 distances and wraps from rgsafemath-core, and
+those did not change.
 
 At =n = 1000= the same ordering holds. =default= pairs is 0.0008 ms
 against scalar 0.0065.

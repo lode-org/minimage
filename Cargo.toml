@@ -18,13 +18,13 @@ exclude = ["burn"]
 resolver = "2"
 
 [workspace.package]
-version = "0.3.7"
+version = "0.4.0"
 
 # The newest pushed release tag, which the Meson wrap snippets name. The
 # release commit sets it with `scripts/sync-version.py --release`, and the tag
 # goes on that commit.
 [workspace.metadata.release]
-tag = "v0.3.7"
+tag = "v0.4.0"
 
 [lib]
 name = "minimage"
@@ -46,7 +46,7 @@ lto = true
 codegen-units = 1
 
 [dependencies]
-rgsafemath-core = { path = "../rgsafemath/crates/rgsafemath-core", version = "0.14.0", optional = true }
+rgsafemath-core = { path = "../rgsafemath/crates/rgsafemath-core", version = ">=0.14.0, <0.21", optional = true }
 
 [dev-dependencies]
 mimalloc = "0.1.52"

@@ -8,12 +8,12 @@
 
 > Calculate displacements in periodic cells. Rust and C expose the kernels, C++ wraps the C interface and Python can read host DLPack arrays in place.
 
-[Manual](https://lode-org.github.io/minimage/) / [Source](https://github.com/lode-org/minimage) / [Rust API](https://docs.rs/minimage) / [Releases](https://github.com/lode-org/minimage/releases) / [LODE catalogue](https://lode-org.github.io/ecosystem.html)
+Version 0.4.0. [Manual](https://lode-org.github.io/minimage/) / [Source](https://github.com/lode-org/minimage) / [Rust API](https://docs.rs/minimage) / [Releases](https://github.com/lode-org/minimage/releases) / [LODE catalogue](https://lode-org.github.io/ecosystem.html)
 
 ## Install
 
 - Rust: `cargo add minimage`
-- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage 0.3)`). pkg-config: `pkg-config --cflags --libs minimage`.
+- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage 0.4)`). pkg-config: `pkg-config --cflags --libs minimage`.
 - Python 3.10 or newer: `pip install minimage`. Each release has one abi3 wheel per platform (Linux x86_64 and aarch64 manylinux_2_28, macOS arm64, Windows x86_64). Elsewhere pip builds the sdist, which needs a Rust toolchain.
 
 ## Core API
@@ -43,7 +43,7 @@
 ----- README.md -----
 # minimage
 
-The Rust crate depends on a sibling checkout of rgsafemath beside this repository. CI fetches rgsafemath beside minimage.
+A build from this repository needs a checkout of rgsafemath beside it, as CI makes one. The crate from crates.io and the wheels from PyPI do not.
 
 <p align="center">
   <img src="assets/branding/minimage-logo-light.svg" width="360" alt="minimage">
@@ -117,7 +117,7 @@ As a wrap, Meson exposes `minimage_dep`:
 ```
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.3.7
+revision = v0.4.0
 depth = 1
 
 [provide]
@@ -137,7 +137,7 @@ cmake --install build
 ```
 
 ```cmake
-find_package(minimage 0.3 REQUIRED)
+find_package(minimage 0.4 REQUIRED)
 target_link_libraries(app PRIVATE minimage::minimage)
 ```
 
@@ -352,15 +352,33 @@ An edge =-L= spans the lattice the edge =+L= spans, so an orthorhombic
 cell stores each lattice vector with a positive diagonal entry:
 =Cell::ortho(-15, 10, 10)= is =Cell::ortho(15, 10, 10)=. The wrap, the
 fold into fractional coordinates, and a lattice shift all count in
-those stored vectors, and the integer shifts of =filter_shifted= and
-=pairs_within_images= count them too. Read the vectors back from the
-cell (=Cell::a=, =b=, =c=, or the =mi_cell= a =minimage_cell_from_*=
-call wrote) before applying an integer shift; a hand-filled =mi_cell=
-with a negative diagonal edge is read as the positive one. A sheared
+those stored vectors, and in Rust the integer shifts of
+=filter_shifted= and =pairs_within_images= count them too. Read the
+vectors back from the cell (=Cell::a=, =b=, =c=) before applying an
+integer shift. A C or C++ caller sees only its own =mi_cell=, so there
+every integer shift and every fixed-point fraction counts along the
+vectors in that struct: along =-L= when the edge in it is =-L=.
+=minimage_cell_from_vectors=, =_ase=, =_con=, =_vesin=, =_lammps=, and
+=_lammps_bounds= write the vectors they were given, so a shift counts
+along the caller's own rows. A sheared
 cell keeps the vectors it was given, whatever their signs or
 handedness, because its wrap goes through =H= and its inverse and has
-no separate width to disagree with. A zero, infinite, or NaN edge on a
+no separate width to disagree with. A lattice handle of the loadable C
+ABI stores positive edges in the same way, and =minimage_lattice_wrap_points=
+still folds into the cell that the given vectors span: =(-L, 0]= for an
+edge =-L= from an origin at zero. A zero, infinite, or NaN edge on a
 periodic axis is =Error::BadBox=.
+
+The Python =Cell= shows only the vectors it was given. Its =a=, =b=,
+=c=, =h=, and =hinv= keep a negative edge, and the shifts of
+=filter_shifted= and =pairs_within_images=, the fractions of =fixed=
+and =fixed32=, and the cell that =ring_centroid= folds into all follow
+it: =Cell.ortho(-15, 10, 10)= has =a = [-15, 0, 0]=, and the shift
+=[1, 0, 0]= moves an atom by =-15= along x. linkcell counts the same way
+from 0.10.0 on. With an older linkcell imported, =filter_shifted= warns
+once for such a box, because it drops valid pairs whose shifts that
+linkcell counted.
+
 Two positions folded into the box are less than one length apart on
 every axis, so the wrap is two selects and the floor runs only past
 that. A squared distance needs no sign: for =|d| < L= the wrapped
@@ -830,7 +848,7 @@ print(cell.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]))
 #+begin_src text
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.3.7
+revision = v0.4.0
 depth = 1
 
 [provide]
@@ -850,7 +868,7 @@ cmake --install build
 #+end_src
 
 #+begin_src cmake
-find_package(minimage 0.3 REQUIRED)
+find_package(minimage 0.4 REQUIRED)
 target_link_libraries(app PRIVATE minimage::minimage)
 #+end_src
 
@@ -1093,18 +1111,18 @@ When that one comes first on =PATH=, call cocogitto by its full path, for exampl
 Bump from a clean checkout of the main branch, then push the commit and the tag.
 
 #+begin_src sh
-cog bump --version 0.3.0
-git push origin main v0.3.0
+cog bump --version 0.4.0
+git push origin main v0.4.0
 #+end_src
 
 The =pre_bump_hooks= in =cog.toml= run in this order:
 
-1. =scripts/crate_version.py --set 0.3.0= writes the version into =[workspace.package]=.
-2. =scripts/sync-version.py --release= sets =[workspace.metadata.release].tag= to =v0.3.0=, and the =CITATION.cff= =date-released= and the =codemeta.json= =datePublished= to today (UTC), then rewrites every copy.
+1. =scripts/crate_version.py --set 0.4.0= writes the version into =[workspace.package]=.
+2. =scripts/sync-version.py --release= sets =[workspace.metadata.release].tag= to =v0.4.0=, and the =CITATION.cff= =date-released= and the =codemeta.json= =datePublished= to today (UTC), then rewrites every copy.
 3. =towncrier build= moves the newsfragments into =CHANGELOG.md=.
-4. =scripts/check_version_lockstep.py --tag v0.3.0= reads every copy back and checks the tag.
+4. =scripts/check_version_lockstep.py --tag v0.4.0= reads every copy back and checks the tag.
 
-=cog bump= then makes the release commit and tags it =v0.3.0=.
+=cog bump= then makes the release commit and tags it =v0.4.0=.
 A failed hook stops it before the commit.
 
 ** The wrap tag rule
@@ -1455,7 +1473,7 @@ Fallible functions return =Result<_, Error>= with variants
 | =pairs_within_images=, =visit_pairs_within_images=, =cutoff_exceeds_half_width=, =image_extents=, =ImagePair= | Multi-image cutoff enumeration for small or skewed cells |
 | =reduce_pairs=, =reduce_pairs_packed=, =dump_bounds_to_h= | vesin pair deduplication and LAMMPS dump bound conversion |
 | =simd_path()= | Active SIMD path: =scalar=, =avx=, =avx2=, =avx512=, or =neon= |
-| =Error= | =BadBox=, =BufferSize=, =Empty=, =UndecidedImage= |
+| =Error= | =BadBox=, =BufferSize=, =Empty=, =UndecidedImage=, and more; non-exhaustive, so a =match= needs a wildcard arm |
 
 A slab rounds its in-plane coordinates and tries the nine neighbouring
 images on a Lagrange-reduced basis of its two vectors; a wire rounds
@@ -1499,7 +1517,9 @@ Exported module items: =Cell=, =PartialCell=, =PeriodicSpace=,
 Array arguments accept any host CPU DLPack producer, read in place when
 contiguous and aligned; array results return a NumPy array (or a list
 when NumPy is absent). Invalid inputs raise =ValueError=, =TypeError=,
-or =BufferError=.
+or =BufferError=. Every integer shift and every fixed-point fraction
+counts along the vectors that the =Cell= was given, also along a
+negative edge; =Cell.a=, =b=, and =c= return them.
 
 ** GIL release and DLPack buffer contract
 
@@ -1558,7 +1578,7 @@ is available.
 | Module function | Role |
 |-----------------+------|
 | =dist2_ortho_diffs(dx, dy, dz, bx, by, bz)= | SoA orthorhombic batch wrap |
-| =filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)= | Filter shifted candidate pairs below =cut2=; returns dict of =i, j, shift, dist2, vector= |
+| =filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)= | Filter shifted candidate pairs below =cut2=; returns dict of =i, j, shift, dist2, vector=. Warns once for a box with a negative edge beside an imported linkcell older than 0.10.0 |
 | =ring_centroid(cell, beads, xyz)= | Bead-major ring-polymer centroids inside the primary cell, each bead at its image nearest to bead 0 |
 | =pairs_within_images(cell, periodic, xyz, cutoff, half=True)= | Enumerate all periodic images within =cutoff=; returns dict of =i, j, shift, d, dist2= |
 | =cutoff_exceeds_half_width(cell, periodic, cutoff)=, =image_extents(cell, periodic, cutoff)= | Multi-image cutoff predicate and per-axis shell extents |
@@ -1723,13 +1743,23 @@ scalar 0.179, AVX 0.099, AVX-512 0.087; wrap scalar 0.181, AVX 0.141,
 AVX-512 0.141. The AoS shuffle is faster than scalar when the vector
 result is stored. The AVX-512 wrap figure is the four-wide kernel.
 
-The vector form now keeps those lanes. While =|d| / L= is below one
-million, the square is =abs(d) - L * round(abs(d) / L)= and the wrap
-is the floor form, then =+0.0= so =-0.0= comes back as =+0.0=. Both
-match the scalar bits. Past that quotient the group still runs
-scalar. =MINIMAGE_SIMD= still forces a path for tests. With the
-variable unset, =simd_path()= is the native path. On this CPU that is
-AVX-512, which is the =default= column below.
+The vector form keeps those lanes while =|d| / L= is below one million.
+When every difference in a group lies within one box length on every
+axis, the group takes the steps of the single-pair call with no image
+number: the squared length uses the shorter of =|d|= and =L - |d|=, and
+a wrap uses the two comparisons with half an edge. When a group holds a
+row further away, the image number is the multiplication
+=floor(d * (1 / L) + 1/2)=; if any wrapped length then lies within
+=2^-30 L= of half an edge, or above, the group takes the division and
+comparisons of the single-pair call (=kernel::wrap_half=) instead, since
+further from a tie both give the same image number. The eight groups
+after a group with a far row skip the near-row test because far rows
+come in runs, and the far-row form writes the same bits for near rows.
+Every row matches the bits of the single-pair call, including next to a
+tie, and a wrap still returns =+0.0= for =-0.0=. Past a quotient of one
+million, the group still runs scalar. =MINIMAGE_SIMD= still forces a
+path for tests. With the variable unset, =simd_path()= is the native
+path. On this CPU that is AVX-512, which is the =default= column below.
 
 The machine is a KVM guest, Intel Xeon family 6 model 207, eight
 cores, AVX-512F and AVX-512DQ. Times are medians of five process
@@ -1750,6 +1780,31 @@ kernels beat scalar. =main= still bails the group, so its packed
 kernels stay slower than scalar. Its =dist2_ortho_diffs= is a few
 percent faster than the column here. That kernel already won, and the
 shared rounding is unchanged.
+
+The table above was measured with the form that took the image number
+from the reciprocal alone. A comparison with the tie-checked form on
+another CPU (Ryzen 9 9950X, one thread, built without the =rgsafemath=
+feature, least of three rounds) gives the time ratios below (new divided
+by former); other work ran on the machine, so ratios within a tenth of
+one say nothing. Four row kinds were timed: "one box" has both positions
+uniform inside the box; "far" has both uniform within three box lengths
+of the origin; "mixed" matches "one box" with one position in fifty
+placed two box lengths away; and "lattice" puts positions on a 16 by 16
+by 16 lattice, where many differences are exactly half an edge. Here
+"dist2" covers =dist2_many= and =dist2_pairs=, and "wrap" is =wrap_many=
+(on AVX-512, still the four-wide kernel).
+
+| rows    | dist2, AVX and AVX2 | wrap, AVX and AVX2 | dist2, AVX-512 | wrap, AVX-512 path |
+|---------+---------------------+--------------------+----------------+--------------------|
+| one box | 0.55 to 0.58        | 0.42 to 0.43       | 0.93 to 0.96   | 0.42               |
+| lattice | 0.55 to 0.60        | 0.39 to 0.42       | 0.84 to 0.86   | 0.39               |
+| mixed   | 0.80 to 0.94        | 0.49 to 0.50       | 1.26 to 1.31   | 0.52               |
+| far     | 0.97 to 1.09        | 0.49 to 0.57       | 1.20 to 1.24   | 0.50               |
+
+The exact image costs up to a third for far or mixed distances on
+AVX-512, while the other cases take the same time or less. The default
+build takes its AVX-512 distances and wraps from rgsafemath-core, and
+those did not change.
 
 At =n = 1000= the same ordering holds. =default= pairs is 0.0008 ms
 against scalar 0.0065.
