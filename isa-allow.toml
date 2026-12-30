@@ -21,6 +21,16 @@ features = ["avx"]
 reason = "Orthorhombic and shifted batch kernels, behind the Avx, Avx2 and Avx512 paths."
 
 [[allow]]
+symbol = 'rgsafemath_core::lanes::packed::x86::run_avx512::<rgsafemath_core::batchgeom::.*'
+features = ["avx512f", "avx2", "avx"]
+reason = "Batch kernels of rgsafemath-core 0.20, which checks for avx512f alone before them."
+
+[[allow]]
+symbol = 'rgsafemath_core::lanes::packed::x86::run_avx2::<rgsafemath_core::batchgeom::.*'
+features = ["avx", "avx2"]
+reason = "Batch kernels of rgsafemath-core 0.20, which checks for avx2 and fma before them."
+
+[[allow]]
 symbol = 'core::core_arch::x86::xsave::_xgetbv'
 features = ["xsave"]
 reason = "std::is_x86_feature_detected reads XCR0 before any wide kernel."
