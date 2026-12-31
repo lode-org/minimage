@@ -445,10 +445,9 @@ impl Cell {
         let alpha = angles_deg[0].to_radians();
         let beta = angles_deg[1].to_radians();
         let gamma = angles_deg[2].to_radians();
-        let cos_a = alpha.cos();
-        let cos_b = beta.cos();
-        let cos_g = gamma.cos();
-        let sin_g = gamma.sin();
+        let cos_a = con_box_cos_rad(alpha);
+        let cos_b = con_box_cos_rad(beta);
+        let (sin_g, cos_g) = con_box_sincos_rad(gamma);
         if sin_g.abs() < 1e-18 {
             return Err(Error::BadBox);
         }
@@ -491,8 +490,8 @@ impl Cell {
             if deg == 90.0 {
                 (0.0, 1.0)
             } else {
-                let rad = deg.to_radians();
-                (rad.cos(), rad.sin())
+                let (s, c) = con_box_sincos_rad(deg.to_radians());
+                (c, s)
             }
         };
         let (cos_a, _) = trig(angles_deg[0]);
@@ -1644,6 +1643,38 @@ pub(crate) const SHORTER: f64 = 1.0 - 1e-12;
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub(crate) fn shorter(e2: f64, f2: f64) -> bool {
     !(e2 >= SHORTER * f2)
+}
+
+/// Cross-platform cosine for crystallographic cell angles.
+#[inline]
+fn con_box_cos_rad(rad: f64) -> f64 {
+    #[cfg(feature = "rgsafemath")]
+    {
+        rgsafemath_core::cos_certified(rad)
+    }
+    #[cfg(not(feature = "rgsafemath"))]
+    {
+        #[allow(clippy::disallowed_methods)]
+        {
+            rad.cos()
+        }
+    }
+}
+
+/// Cross-platform `(sin, cos)` pair for crystallographic cell angles.
+#[inline]
+fn con_box_sincos_rad(rad: f64) -> (f64, f64) {
+    #[cfg(feature = "rgsafemath")]
+    {
+        rgsafemath_core::sincos_certified(rad)
+    }
+    #[cfg(not(feature = "rgsafemath"))]
+    {
+        #[allow(clippy::disallowed_methods)]
+        {
+            rad.sin_cos()
+        }
+    }
 }
 
 #[cfg(test)]

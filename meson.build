@@ -78,6 +78,8 @@ _rust_sources = run_command(
   check: true,
 ).stdout().strip().split('\n')
 
+# Cargo.lock names one rgsafemath-core. Beside another accepted version, that
+# entry is updated, and every other crate keeps its locked version.
 minimage_cargo = custom_target(
   'minimage-cargo',
   input: files(
@@ -98,7 +100,14 @@ minimage_cargo = custom_target(
     'cargo, src, target, profile, shared, archive, out_s, out_a = sys.argv[1:9]; ' +
     'cmd = [cargo, "rustc", "--lib", "--manifest-path", str(Path(src) / "Cargo.toml"), ' +
     '"--target-dir", target, "--features", "capi"]; ' +
-    'Path(src, "Cargo.lock").is_file() and cmd.append("--locked"); ' +
+    'fits = [cargo, "tree", "--locked", "--depth", "0", "--quiet"]; ' +
+    'update = [cargo, "update", "-p", "rgsafemath-core"]; ' +
+    'os.environ.get("CARGO_NET_OFFLINE") == "true" and update.append("--offline"); ' +
+    'null = subprocess.DEVNULL; ' +
+    'locked = Path(src, "Cargo.lock").is_file(); ' +
+    'locked and subprocess.call(fits, cwd=src, stdout=null, stderr=null) != 0 and ' +
+    'subprocess.call(update, cwd=src); ' +
+    'locked and cmd.append("--locked"); ' +
     'profile == "release" and cmd.append("--release"); ' +
     'rustc = ["--crate-type=cdylib", "--crate-type=staticlib"]; ' +
     'shared.endswith(".so") and rustc.append("-Clink-arg=-Wl,-soname," + shared); ' +

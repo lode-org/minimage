@@ -2,6 +2,19 @@
 
 <!-- towncrier release notes start -->
 
+## 0.5.0 - 2026-12-31
+
+### Changed
+
+minimage requires rgsafemath-core 0.25.
+
+Route `Cell::from_con_box` and `Cell::from_con_box_exact` trigonometry through `rgsafemath_core` certified kernels when the `rgsafemath` feature is enabled, and deny host `f64` elementary methods in library code via `clippy.toml`.
+
+### Fixed
+
+The Meson and CMake builds accept every rgsafemath-core that the manifest permits.
+Earlier builds stopped when the workspace held a version outside `Cargo.lock`, such as 0.20.6 beside minimage 0.4.0.
+
 ## 0.4.0 - 2026-12-28
 
 Use this version in place of 0.3.7, which stops linkcell 0.7.0 to 0.9.0 from compiling. The changes of 0.3.7 are part of this release.
