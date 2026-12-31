@@ -43,7 +43,23 @@ else()
   set(MINIMAGE_CARGO_PROFILE release)
   set(MINIMAGE_CARGO_ARGS --release)
 endif()
+# Cargo.lock names one rgsafemath-core. Beside another accepted version, that
+# entry is updated, and every other crate keeps its locked version.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock")
+  execute_process(
+    COMMAND "${CARGO_EXECUTABLE}" tree --locked --depth 0 --quiet
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    RESULT_VARIABLE _minimage_lock_differs
+    OUTPUT_QUIET ERROR_QUIET)
+  if(NOT _minimage_lock_differs EQUAL 0)
+    set(_minimage_offline "")
+    if("$ENV{CARGO_NET_OFFLINE}" STREQUAL "true")
+      set(_minimage_offline --offline)
+    endif()
+    execute_process(
+      COMMAND "${CARGO_EXECUTABLE}" update -p rgsafemath-core ${_minimage_offline}
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+  endif()
   list(APPEND MINIMAGE_CARGO_ARGS --locked)
 endif()
 set(MINIMAGE_SHARED "${CMAKE_CURRENT_BINARY_DIR}/${MINIMAGE_SHARED_NAME}")
