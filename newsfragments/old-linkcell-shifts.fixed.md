@@ -1,0 +1,1 @@
+In Python, `filter_shifted` raises `ValueError` where shifts from a linkcell older than 0.10.0 would make it lose pairs across a negative edge of a box. Before, it warned once and returned the shorter list. The error names the linkcell version that is needed. Boxes with positive edges and sheared cells work with an older linkcell as before.

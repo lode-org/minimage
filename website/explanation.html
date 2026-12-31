@@ -146,9 +146,15 @@ The Python <code>Cell</code> shows only the vectors it was given. Its <code>a</c
 and <code>fixed32</code>, and the cell that <code>ring_centroid</code> folds into all follow
 it: <code>Cell.ortho(-15, 10, 10)</code> has <code>a = [-15, 0, 0]</code>, and the shift
 <code>[1, 0, 0]</code> moves an atom by <code>-15</code> along x. linkcell counts the same way
-from 0.10.0 on. With an older linkcell imported, <code>filter_shifted</code> warns
-once for such a box, because it drops valid pairs whose shifts that
-linkcell counted.
+from 0.10.0 on. From 0.7.0 to 0.9.0 it counts along the positive of such
+an edge, and before that it also misses pairs across it. <code>filter_shifted</code>
+would lose those pairs, so beside such a linkcell it raises <code>ValueError</code>
+and names the version it needs. It asks the imported linkcell for one
+pair and does not go by its version, so a source build is judged by what
+it does. A box with positive edges, a sheared cell, and shifts that fit
+from another search go through. For the last, linkcell has to be 0.7.0 or
+later. <code>minimage_filter_shifted</code> in C and C++ cannot see where its shifts
+come from, so use linkcell 0.10.0 or later there.
 </p>
 
 <p>

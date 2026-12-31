@@ -1448,7 +1448,8 @@ fn dist2_ortho_diffs(
 ///
 /// `shift` counts along `cell.a`, `cell.b`, and `cell.c`, also along a
 /// negative edge. linkcell before 0.10.0 counts along the positive of such
-/// an edge, so a negative edge of a box warns once when it is imported.
+/// an edge of a box, and before 0.7.0 it also misses pairs there. Beside such
+/// a linkcell, `ValueError` is raised where pairs would be lost.
 ///
 /// Returns a dictionary with keys `"i"`, `"j"`, `"shift"`, `"dist2"`, and
 /// `"vector"` (empty when `want_vector=False`).
@@ -1469,9 +1470,12 @@ fn filter_shifted(
     let jj = vec_u32(jj, "jj")?;
     let shift = i32_triples(shift, "shift")?;
     let (inner, turned) = (cell.inner, cell.turned);
-    if turned.any() {
-        linkcell::warn_if_older(py)?;
-    }
+    let unfit = match turned.any() {
+        true => linkcell::unfit(py)?,
+        false => None,
+    };
+    let [a, b, c] = cell.rows();
+    let edges = [a[0], b[1], c[2]];
     let mut out = FilterOut::default();
     // Mirrored atoms leave the shifts as they are, so none of them has to
     // be negated: `-i32::MIN` does not exist.
@@ -1489,11 +1493,17 @@ fn filter_shifted(
     if let Some(b) = dlpack::borrow(xyz)? {
         let rows = b.rows_f64("xyz")?;
         without_gil(py, || filter(&rows))?;
+        if let Some(linkcell) = &unfit {
+            linkcell.check(edges, &rows, &ii, &jj, &shift, cut2)?;
+        }
         drop(rows);
         drop(b);
     } else {
         let packed = triples(xyz, "xyz")?;
         without_gil(py, || filter(&packed))?;
+        if let Some(linkcell) = &unfit {
+            linkcell.check(edges, &packed, &ii, &jj, &shift, cut2)?;
+        }
     }
     let dict = PyDict::new(py);
     if dlpack::have_numpy(py) {
