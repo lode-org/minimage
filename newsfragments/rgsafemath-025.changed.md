@@ -1,1 +1,1 @@
-minimage accepts rgsafemath-core 0.21 through 0.25.
+minimage requires rgsafemath-core 0.25.
