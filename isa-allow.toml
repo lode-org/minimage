@@ -31,6 +31,21 @@ features = ["avx", "avx2"]
 reason = "Batch kernels of rgsafemath-core 0.20, which checks for avx2 and fma before them."
 
 [[allow]]
+symbol = 'rgsafemath_core::circular::(cos|sin|sincos)_certified::with_fma'
+features = ["avx", "fma"]
+reason = "Circular kernels of rgsafemath-core, guarded at runtime by HAS_FMA and find_fma()."
+
+[[allow]]
+symbol = 'compiler_builtins::math::libm_math::arch::x86::fma::fma_with_fma$'
+features = ["avx", "fma"]
+reason = "Rust compiler_builtins FMA dispatch clone, guarded at runtime by CPUID FMA check."
+
+[[allow]]
+symbol = 'compiler_builtins::math::libm_math::arch::x86::fma::fma_with_fma4$'
+features = ["avx", "fma4"]
+reason = "Rust compiler_builtins FMA4 dispatch clone, guarded at runtime by CPUID FMA4 check."
+
+[[allow]]
 symbol = 'core::core_arch::x86::xsave::_xgetbv'
 features = ["xsave"]
 reason = "std::is_x86_feature_detected reads XCR0 before any wide kernel."
