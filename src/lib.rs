@@ -95,6 +95,7 @@
 //! ```
 
 #![deny(missing_docs)]
+#![deny(clippy::disallowed_methods)]
 
 mod batch;
 mod cell;
@@ -117,6 +118,7 @@ mod simd;
 mod slant;
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod isa_golden;
 
 pub use batch::{

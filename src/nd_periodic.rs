@@ -779,6 +779,7 @@ fn fold_half(mut value: f64, period: f64) -> f64 {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
 

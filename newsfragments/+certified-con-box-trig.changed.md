@@ -1,0 +1,1 @@
+Route `Cell::from_con_box` and `Cell::from_con_box_exact` trigonometry through `rgsafemath_core` certified kernels when the `rgsafemath` feature is enabled, and deny host `f64` elementary methods in library code via `clippy.toml`.
