@@ -1,6 +1,6 @@
 # minimage
 
-A build from this repository needs a checkout of rgsafemath beside it, as CI makes one. The crate from crates.io and the wheels from PyPI do not.
+Cargo reads the version of rgsafemath-core from the workspace lock file. Meson and CMake build with the same lock.
 
 <p align="center">
   <img src="assets/branding/minimage-logo-light.svg" width="360" alt="minimage">
@@ -74,7 +74,7 @@ As a wrap, Meson exposes `minimage_dep`:
 ```
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.5.0
+revision = v0.6.0
 depth = 1
 
 [provide]
@@ -94,7 +94,7 @@ cmake --install build
 ```
 
 ```cmake
-find_package(minimage 0.5 REQUIRED)
+find_package(minimage 0.6 REQUIRED)
 target_link_libraries(app PRIVATE minimage::minimage)
 ```
 

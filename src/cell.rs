@@ -424,8 +424,8 @@ impl Cell {
     /// # Errors
     ///
     /// Returns [`Error::BadBox`] if any length is not strictly positive,
-    /// `|sin(gamma)| < 1e-18`, `c_z^2 <= 0`, or the resulting `H` is
-    /// singular.
+    /// `gamma` is less than `1e-10` degrees from a multiple of 180
+    /// degrees, `c_z^2 <= 0`, or the resulting `H` is singular.
     ///
     /// ```
     /// use minimage::Cell;
@@ -445,10 +445,10 @@ impl Cell {
         let alpha = angles_deg[0].to_radians();
         let beta = angles_deg[1].to_radians();
         let gamma = angles_deg[2].to_radians();
-        let cos_a = con_box_cos_rad(alpha);
-        let cos_b = con_box_cos_rad(beta);
-        let (sin_g, cos_g) = con_box_sincos_rad(gamma);
-        if sin_g.abs() < 1e-18 {
+        let cos_a = rgsafemath_core::cos_certified(alpha);
+        let cos_b = rgsafemath_core::cos_certified(beta);
+        let (sin_g, cos_g) = rgsafemath_core::sincos_certified(gamma);
+        if con_box_gamma_is_degenerate(angles_deg[2]) {
             return Err(Error::BadBox);
         }
         let a = [lx, 0.0, 0.0];
@@ -468,10 +468,14 @@ impl Cell {
     /// for its cosine and `+1.0` for its sine, so an orthogonal box is
     /// the diagonal of its lengths. Any other angle uses `cos` and
     /// `sin` of the degree value, as [`Self::from_con_box`] does.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadBox`] under the same conditions as
+    /// [`Self::from_con_box`]. A zero length is refused with right
+    /// angles too.
     pub fn from_con_box_exact(boxl: [f64; 3], angles_deg: [f64; 3]) -> Result<Self, Error> {
         let [lx, ly, lz] = boxl;
-        // A missing CON cell is `0 0 0` with right angles: the zero
-        // matrix, not an error. A negative length is still not a box.
         if angles_deg == [90.0, 90.0, 90.0] {
             if lx < 0.0 || ly < 0.0 || lz < 0.0 {
                 return Err(Error::BadBox);
@@ -490,14 +494,14 @@ impl Cell {
             if deg == 90.0 {
                 (0.0, 1.0)
             } else {
-                let (s, c) = con_box_sincos_rad(deg.to_radians());
+                let (s, c) = rgsafemath_core::sincos_certified(deg.to_radians());
                 (c, s)
             }
         };
         let (cos_a, _) = trig(angles_deg[0]);
         let (cos_b, _) = trig(angles_deg[1]);
         let (cos_g, sin_g) = trig(angles_deg[2]);
-        if sin_g.abs() < 1e-18 {
+        if con_box_gamma_is_degenerate(angles_deg[2]) {
             return Err(Error::BadBox);
         }
         let a = [lx, 0.0, 0.0];
@@ -1037,7 +1041,7 @@ impl Cell {
     }
 
     /// [`Self::frame`] for the rgsafemath-core kernels, if they take it.
-    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     #[inline(always)]
     pub(crate) fn wide_view(&self) -> Option<crate::fused::wide::View<'_>> {
         use crate::fused::wide::View;
@@ -1645,36 +1649,16 @@ pub(crate) fn shorter(e2: f64, f2: f64) -> bool {
     !(e2 >= SHORTER * f2)
 }
 
-/// Cross-platform cosine for crystallographic cell angles.
-#[inline]
-fn con_box_cos_rad(rad: f64) -> f64 {
-    #[cfg(feature = "rgsafemath")]
-    {
-        rgsafemath_core::cos_certified(rad)
-    }
-    #[cfg(not(feature = "rgsafemath"))]
-    {
-        #[allow(clippy::disallowed_methods)]
-        {
-            rad.cos()
-        }
-    }
-}
+/// Distance in degrees from a multiple of 180 below which `gamma` puts
+/// `a` and `b` on one line. It is about `1.7e-12` radians, four orders
+/// of magnitude above the `1.2e-16` that `sin(pi)` leaves in `f64`.
+const CON_BOX_GAMMA_TOL_DEG: f64 = 1e-10;
 
-/// Cross-platform `(sin, cos)` pair for crystallographic cell angles.
-#[inline]
-fn con_box_sincos_rad(rad: f64) -> (f64, f64) {
-    #[cfg(feature = "rgsafemath")]
-    {
-        rgsafemath_core::sincos_certified(rad)
-    }
-    #[cfg(not(feature = "rgsafemath"))]
-    {
-        #[allow(clippy::disallowed_methods)]
-        {
-            rad.sin_cos()
-        }
-    }
+/// Whether `gamma_deg` is degenerate. The remainder modulo 180 is exact,
+/// so every multiple of 180 degrees is refused however large it is.
+fn con_box_gamma_is_degenerate(gamma_deg: f64) -> bool {
+    let past = (gamma_deg % 180.0).abs();
+    smaller(past, 180.0 - past) < CON_BOX_GAMMA_TOL_DEG
 }
 
 #[cfg(test)]

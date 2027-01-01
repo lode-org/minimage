@@ -109,7 +109,7 @@ dependencies = [
 
 [[package]]
 name = "minimage"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mimalloc",
  "rgsafemath-core",
@@ -118,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-python"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "minimage",
  "pyo3",
@@ -213,7 +213,9 @@ dependencies = [
 
 [[package]]
 name = "rgsafemath-core"
-version = "0.25.0"
+version = "0.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "80fff26f3a5f7bc5859d3a9ffff4748564de3f5e5ab9cb97725855f877b93654"
 
 [[package]]
 name = "sha2"

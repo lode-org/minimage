@@ -378,7 +378,7 @@ pub(crate) fn dist2_euclidean_many(
     undecided
 }
 
-#[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+#[cfg(all(target_arch = "x86_64", minimage_avx512))]
 pub(crate) mod wide {
     //! The orthorhombic and general batches on the eight-lane kernels of
     //! rgsafemath-core. They store the bits of the kernels in the parent
@@ -443,7 +443,7 @@ pub(crate) fn dist2_pairs_in(
     qs: &[[f64; 3]],
     out: &mut [f64],
 ) {
-    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if let Some(view) = cell.wide_view() {
         return view.dist2_pairs(ps, qs, out);
     }
@@ -453,7 +453,7 @@ pub(crate) fn dist2_pairs_in(
 /// [`dist2_many`] in `cell`.
 #[inline(always)]
 pub(crate) fn dist2_many_in(cell: &crate::Cell, p: [f64; 3], qs: &[[f64; 3]], out: &mut [f64]) {
-    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if let Some(view) = cell.wide_view() {
         return view.dist2_many(p, qs, out);
     }
@@ -463,7 +463,7 @@ pub(crate) fn dist2_many_in(cell: &crate::Cell, p: [f64; 3], qs: &[[f64; 3]], ou
 /// [`wrap_many`] in `cell`.
 #[inline(always)]
 pub(crate) fn wrap_many_in(cell: &crate::Cell, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
-    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if let Some(view) = cell.wide_view() {
         return view.wrap_many(diffs, out);
     }
@@ -473,7 +473,7 @@ pub(crate) fn wrap_many_in(cell: &crate::Cell, diffs: &[[f64; 3]], out: &mut [[f
 /// [`wrap_many`] in a frame that belongs to no [`crate::Cell`].
 #[inline(always)]
 pub(crate) fn wrap_many_by(frame: &Frame, diffs: &[[f64; 3]], out: &mut [[f64; 3]]) {
-    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     if let Some(view) = wide::View::of_frame(frame) {
         return view.wrap_many(diffs, out);
     }

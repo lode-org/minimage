@@ -6,7 +6,6 @@ rust-version = "1.91.1"
 description = "Minimum-image convention for periodic parallelepiped cells"
 license = "MIT"
 repository = "https://github.com/lode-org/minimage"
-homepage = "https://lode-org.github.io/minimage/"
 documentation = "https://lode-org.github.io/minimage/"
 keywords = ["molecular-dynamics", "periodic", "minimum-image", "pbc"]
 categories = ["science", "algorithms"]
@@ -18,22 +17,20 @@ exclude = ["burn"]
 resolver = "2"
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 
 # The newest pushed release tag, which the Meson wrap snippets name. The
 # release commit sets it with `scripts/sync-version.py --release`, and the tag
 # goes on that commit.
 [workspace.metadata.release]
-tag = "v0.5.0"
+tag = "v0.6.0"
 
 [lib]
 name = "minimage"
 crate-type = ["rlib", "staticlib", "cdylib"]
 
 [features]
-default = ["capi", "rgsafemath"]
-# Batch wrap and distance kernels call rgsafemath-core.
-rgsafemath = ["dep:rgsafemath-core"]
+default = ["capi"]
 capi = []
 capi-compat-names = ["capi"]
 
@@ -46,7 +43,7 @@ lto = true
 codegen-units = 1
 
 [dependencies]
-rgsafemath-core = { path = "../rgsafemath/crates/rgsafemath-core", version = ">=0.25.0, <0.26", optional = true }
+rgsafemath-core = "0.27.1"
 
 [dev-dependencies]
 mimalloc = "0.1.52"
