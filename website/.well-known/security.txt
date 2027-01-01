@@ -1,0 +1,25 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Contact: mailto:rgoswami@ieee.org
+Expires: 2027-12-31T23:59:59Z
+Encryption: openpgp4fpr:74b1f67d8e43a94a755407689ccce36402cb49a6
+Preferred-Languages: en
+Canonical: https://lode-org.github.io/minimage/.well-known/security.txt
+
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEEdLH2fY5DqUp1VAdonMzjZALLSaYFAms3LX4ACgkQnMzjZALL
+SaaYDBAAl442p8JnrJlKHRYv2qg+aWHnP25YUwv50H4FcAllJYyfLavTafBJSQWu
+kIKez8Us5poNYHoDLQKxmicIN9y7X/kWAb9Y66ls5Mg5h9xlHlf4ruTDRKj11hlo
+HjWetqLV6aeLDcNf+hbjD4EgKg2Yfj1l5S1TbyWkt9dBwLwH6LhlKZcc/7sF+w21
+E3ug4AwT4qnwtV50oUOJZP0KSdnHip/g89CKKdJBCn6uCkSME/UuUROoE0p9kZE4
+umwDuEZVwreKcz9fSNfA26hXxXPe6pMj/qlnju2R+c4xrmS1O4bgamPvLwYLqSvk
+vkFLl9/+Kf/YYoAmpf5lSbmB5V/lHFo8hyb0UUtocYUCSXSFJFHs/kdK0TSJV05O
+KAwCjS6C2UYfCO6d4hWq7QdlsLrVtrL/OqUf5UElNOTqaHYd0CsqP+w4FC/KWduS
+PROKamPrAO9Q6HcshcKGLGOYUv7flH2nh991GlFhfjLNQ4r1qimRrqOubcRn5hV2
+7Nmyfb2CL3b18LonUghqZ8MLRXb8OEuwN/nlt6tj9esXHcsL3MC2rFgvXhqpVzRc
+6HzC5jwmj5OB0NOrVLKeC3/t89SUI/8p4bJ5m4DlWix8jOyWmEZtCwfcM9fIdfF4
+I7C9BW1Y9+UY4idEiftZKWzD6/RnVz/bROEwvedDqxbIrzWwCKo=
+=LJ0y
+-----END PGP SIGNATURE-----

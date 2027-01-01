@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+  "skills": [
+    {
+      "name": "minimage-docs",
+      "type": "skill-md",
+      "description": "Look up minimage minimum-image periodic displacement algorithms, SIMD paths, and Rust/C/C++/Python APIs.",
+      "url": "https://lode-org.github.io/minimage/.well-known/agent-skills/minimage-docs/SKILL.md",
+      "digest": "sha256:bd8fbcd7c154ddf42f7d14c9b8d1b10c9703bb103f8eb2eec763640e0251b1ee"
+    }
+  ]
+}
