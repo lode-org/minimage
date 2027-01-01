@@ -4,10 +4,6 @@ on:
   push:
     branches:
       - main
-      - 'perf/**'
-      - 'feat/**'
-      - 'fix/**'
-      - 'ci/**'
     tags: ['v*']
   pull_request:
     types: [opened, synchronize, reopened, closed]
@@ -171,12 +167,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-        crate:
-          - name: default
-            flags: ""
-          - name: serial
-            flags: --no-default-features --features capi
+        include:
+          - os: ubuntu-latest
+            crate:
+              name: default
+              flags: ""
+          - os: ubuntu-latest
+            crate:
+              name: serial
+              flags: --no-default-features --features capi
+          - os: ubuntu-24.04-arm
+            crate:
+              name: default
+              flags: ""
+          - os: ubuntu-24.04-arm
+            crate:
+              name: serial
+              flags: --no-default-features --features capi
+          - os: macos-latest
+            crate:
+              name: default
+              flags: ""
     name: cargo (${{ matrix.os }}, ${{ matrix.crate.name }})
     if: github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
