@@ -1,1 +1,1 @@
-minimage accepts rgsafemath-core 0.25 and 0.26.
+CMake and Meson use the release lock file and leave it unchanged. CI builds the crate from the same registry sources as a downstream application.
