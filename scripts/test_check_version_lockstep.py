@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import build_site_indexes as indexes
 import check_version_lockstep as lockstep
 import crate_version
 
@@ -37,7 +38,12 @@ class Drift(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        for rel, _ in lockstep.sources(lockstep.ROOT):
+        sources = {rel for rel, _ in lockstep.sources(lockstep.ROOT)}
+        sources.update(
+            path.relative_to(lockstep.ROOT)
+            for path in indexes.source_paths(lockstep.ROOT)
+        )
+        for rel in sources:
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(lockstep.ROOT / rel, self.root / rel)
         self.v, self.tag = lockstep.sources_of_truth(self.root)
@@ -172,6 +178,10 @@ class Drift(unittest.TestCase):
         before = {rel: self.text(rel) for rel, _ in lockstep.sources(self.root)}
         crate_version.set_crate_version("10.20.30", self.root / "Cargo.toml")
         self.run_sync("--release")
+        manual = self.text("website/llms-full.txt")
+        self.assertIn("revision = v10.20.30", manual)
+        self.assertIn("find_package(minimage 10.20 ", manual)
+        self.assertEqual(manual, indexes.render_full(self.root))
         for rel, reader in lockstep.sources(self.root):
             if reader in static:
                 continue

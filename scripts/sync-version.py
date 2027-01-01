@@ -7,7 +7,8 @@ anchored pattern replaces any version there. The Meson wrap snippets name a
 git tag, which has to exist before a wrap can fetch it, so they take
 [workspace.metadata.release].tag instead of the version. Every
 `find_package(minimage X.Y` line in the README and the getting started
-snippets takes that tag's major.minor.
+snippets takes that tag's major.minor. The full text index embeds the
+README and Org sources, so it must be written after both have been synced.
 The CMake consumer test finds the package built from this tree, so its
 `find_package(minimage X.Y` takes the major.minor of the version.
 The lockstep check reads each of those lines. `--release` first sets that
@@ -24,6 +25,7 @@ import sys
 from pathlib import Path
 
 import tomllib
+from build_site_indexes import render_full
 from check_version_lockstep import CONSUMER, SNIPPETS
 from cogapp import Cog
 from crate_version import crate_version
@@ -119,6 +121,9 @@ def main(argv=()):
         rewrite(rel, lambda text: substitute(FIND_PACKAGE, text, minor))
     built = ".".join(version.split(".")[:2])
     rewrite(CONSUMER, lambda text: substitute(FIND_PACKAGE, text, built))
+    (ROOT / "website" / "llms-full.txt").write_text(
+        render_full(ROOT), encoding="utf-8", newline="\n"
+    )
     return 0
 
 
