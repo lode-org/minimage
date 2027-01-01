@@ -1,47 +1,7 @@
-//! Error-free sums and products of doubles.
-//!
-//! The algorithms and their form follow `rgsafemath-core` (R. Goswami,
-//! MIT, <https://github.com/OmniPotentRPC/rgsafemath>): Knuth's two-sum,
-//! Dekker's fast two-sum, and Dekker's product on Veltkamp's split. That
-//! crate needs a newer compiler than this one supports, so the few lines
-//! used here are kept in the tree.
+//! Error-free sums and products for cell geometry.
 
-/// `(s, e)` with `s = fl(a + b)` and `s + e = a + b` exactly, unless the
-/// sum overflows.
-#[inline(always)]
-pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    let z = s - a;
-    (s, (a - (s - z)) + (b - z))
-}
-
-/// [`two_sum`] for `|a| >= |b|` or `a == 0`.
-#[inline(always)]
-fn fast_two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    (s, b - (s - a))
-}
-
-/// `a` as the sum of two halves of at most 26 bits each. Overflows for
-/// `|a|` above `2^996`.
-#[inline(always)]
-fn split(a: f64) -> (f64, f64) {
-    const SPLITTER: f64 = 134_217_729.0;
-    let c = SPLITTER * a;
-    let hi = c - (c - a);
-    (hi, a - hi)
-}
-
-/// `(p, e)` with `p = fl(a b)` and `p + e = a b` exactly, for factors
-/// below `2^996` and a product that neither overflows nor falls below
-/// `2^-969`.
-#[inline(always)]
-pub(crate) fn two_prod(a: f64, b: f64) -> (f64, f64) {
-    let p = a * b;
-    let (ah, al) = split(a);
-    let (bh, bl) = split(b);
-    (p, ((ah * bh - p) + ah * bl + al * bh) + al * bl)
-}
+use rgsafemath_core::fast_two_sum;
+pub(crate) use rgsafemath_core::{two_prod, two_sum};
 
 /// An unevaluated sum of two doubles, about 106 bits.
 #[derive(Clone, Copy, Debug, Default)]

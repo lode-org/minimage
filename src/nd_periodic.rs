@@ -551,8 +551,7 @@ fn sum_squared_gaps(gaps: impl Iterator<Item = f64>) -> f64 {
 #[inline]
 fn ordered_two_sum(a: f64, b: f64) -> (f64, f64) {
     let (large, small) = if a.abs() < b.abs() { (b, a) } else { (a, b) };
-    let sum = large + small;
-    (sum, small - (sum - large))
+    rgsafemath_core::fast_two_sum(large, small)
 }
 
 /// The same exact sum with its leading term rounded to nearest.
