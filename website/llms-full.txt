@@ -13,7 +13,7 @@ Version 0.4.0. [Manual](https://lode-org.github.io/minimage/) / [Source](https:/
 ## Install
 
 - Rust: `cargo add minimage`
-- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage 0.4)`). pkg-config: `pkg-config --cflags --libs minimage`.
+- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage)`). pkg-config: `pkg-config --cflags --libs minimage`.
 - Python 3.10 or newer: `pip install minimage`. Each release has one abi3 wheel per platform (Linux x86_64 and aarch64 manylinux_2_28, macOS arm64, Windows x86_64). Elsewhere pip builds the sdist, which needs a Rust toolchain.
 
 ## Core API
@@ -117,7 +117,7 @@ As a wrap, Meson exposes `minimage_dep`:
 ```
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.4.0
+revision = v0.5.0
 depth = 1
 
 [provide]
@@ -137,7 +137,7 @@ cmake --install build
 ```
 
 ```cmake
-find_package(minimage 0.4 REQUIRED)
+find_package(minimage 0.5 REQUIRED)
 target_link_libraries(app PRIVATE minimage::minimage)
 ```
 
@@ -848,7 +848,7 @@ print(cell.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]))
 #+begin_src text
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.4.0
+revision = v0.5.0
 depth = 1
 
 [provide]
@@ -868,7 +868,7 @@ cmake --install build
 #+end_src
 
 #+begin_src cmake
-find_package(minimage 0.4 REQUIRED)
+find_package(minimage 0.5 REQUIRED)
 target_link_libraries(app PRIVATE minimage::minimage)
 #+end_src
 
