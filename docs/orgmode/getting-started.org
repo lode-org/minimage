@@ -65,7 +65,7 @@ print(cell.dist2([0.2, 0.0, 0.0], [9.4, 0.0, 0.0]))
 #+begin_src text
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = v0.5.0
+revision = v0.6.0
 depth = 1
 
 [provide]
@@ -85,7 +85,7 @@ cmake --install build
 #+end_src
 
 #+begin_src cmake
-find_package(minimage 0.5 REQUIRED)
+find_package(minimage 0.6 REQUIRED)
 target_link_libraries(app PRIVATE minimage::minimage)
 #+end_src
 
