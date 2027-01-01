@@ -82,6 +82,12 @@ trait PeriodSource {
     fn period(&self, axis: usize) -> Option<f64>;
 }
 
+fn dist2_batch(periods: &impl PeriodSource, point: &[f64], points: &[f64], out: &mut [f64]) {
+    for (row, value) in points.chunks_exact(periods.dimensions()).zip(out) {
+        *value = dist2_rows(periods, point, row);
+    }
+}
+
 impl PeriodSource for PeriodicSpace {
     #[inline]
     fn dimensions(&self) -> usize {
@@ -95,10 +101,12 @@ impl PeriodSource for PeriodicSpace {
 }
 
 /// Borrowed C period encoding: zero is open and positive is periodic.
+#[cfg(any(feature = "capi", test))]
 pub(crate) struct PeriodicSlice<'a> {
     periods: &'a [f64],
 }
 
+#[cfg(any(feature = "capi", test))]
 impl<'a> PeriodicSlice<'a> {
     pub(crate) fn new(periods: &'a [f64]) -> Result<Self, Error> {
         if periods.is_empty() {
@@ -126,9 +134,7 @@ impl<'a> PeriodicSlice<'a> {
     }
 
     pub(crate) fn dist2_many(&self, point: &[f64], points: &[f64], out: &mut [f64]) {
-        for (row, value) in points.chunks_exact(self.dimensions()).zip(out) {
-            *value = dist2_rows(self, point, row);
-        }
+        dist2_batch(self, point, points, out);
     }
 
     pub(crate) fn axis_min_dist2(&self, axis: usize, x: f64, lo: f64, hi: f64) -> f64 {
@@ -140,6 +146,7 @@ impl<'a> PeriodicSlice<'a> {
     }
 }
 
+#[cfg(any(feature = "capi", test))]
 impl PeriodSource for PeriodicSlice<'_> {
     #[inline]
     fn dimensions(&self) -> usize {
@@ -301,9 +308,7 @@ impl PeriodicSpace {
         if out.len() != points.len() / self.dimensions() {
             return Err(Error::BufferSize);
         }
-        for (row, value) in points.chunks_exact(self.dimensions()).zip(out) {
-            *value = dist2_rows(self, point, row);
-        }
+        dist2_batch(self, point, points, out);
         Ok(())
     }
 
@@ -781,6 +786,22 @@ fn fold_half(mut value: f64, period: f64) -> f64 {
 #[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowed_periods_keep_open_axes_in_wrapped_batches() {
+        let periods = PeriodicSlice::new(&[8.0, 0.0]).unwrap();
+        let mut point = [9.0, -3.0];
+        periods.wrap_point(&mut point);
+        assert_eq!(point, [1.0, -3.0]);
+
+        let mut difference = [7.0, -3.0];
+        periods.wrap_difference(&mut difference);
+        assert_eq!(difference, [-1.0, -3.0]);
+
+        let mut squared = [f64::NAN; 2];
+        periods.dist2_many(&point, &[9.0, -3.0, 0.0, 1.0], &mut squared);
+        assert_eq!(squared, [0.0, 17.0]);
+    }
 
     struct Lcg(u64);
 
