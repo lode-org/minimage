@@ -351,6 +351,16 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export DYLD_LIBRARY_PATH="$PWD/prefix/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
           ./find-build/find_mi
+      # GitHub serves this archive for a tag, and packagers build it alone.
+      - name: The source archive builds in an empty folder
+        run: |
+          archive="$(mktemp -d)"
+          git archive HEAD | tar -xC "$archive"
+          cd "$archive"
+          cargo build --locked --workspace
+          cmake -S . -B build
+          cmake --build build
+          ctest --test-dir build --output-on-failure
 
   isa-build:
     if: github.event.action != 'closed'
