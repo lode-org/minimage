@@ -377,6 +377,39 @@ impl Borrowed {
         })))
     }
 
+    /// A 1D array of 32-bit or 64-bit integers.
+    pub fn integers(&self, what: &str) -> PyResult<Vec<i64>> {
+        let t = self.tensor();
+        let wide = t.dtype.bits == 64;
+        if t.ndim != 1
+            || t.dtype.lanes != 1
+            || !(t.dtype.code == KDL_UINT || t.dtype.code == KDL_INT)
+            || !(wide || t.dtype.bits == 32)
+        {
+            return Err(PyTypeError::new_err(format!(
+                "{what} must be a 1D array of 32-bit or 64-bit integers"
+            )));
+        }
+        // SAFETY: `shape`, and `strides` when present, hold one entry.
+        let (n, stride) = unsafe {
+            let stride = if t.strides.is_null() { 1 } else { *t.strides };
+            (*t.shape, stride as isize)
+        };
+        let base = self.base();
+        Ok((0..n as isize)
+            .map(|k| {
+                // SAFETY: `k` is below the length of the array.
+                unsafe {
+                    if wide {
+                        base.cast::<i64>().offset(k * stride).read_unaligned()
+                    } else {
+                        i64::from(base.cast::<i32>().offset(k * stride).read_unaligned())
+                    }
+                }
+            })
+            .collect())
+    }
+
     /// 64-bit integer rows, as from `fixed_many`, read in place when
     /// contiguous and aligned.
     pub fn rows_u64(&self, what: &str) -> PyResult<Rows<'_, u64>> {
@@ -590,16 +623,15 @@ pub fn have_numpy(py: Python<'_>) -> bool {
     py.import("numpy").is_ok()
 }
 
+fn producer(py: Python<'_>, holder: Holder) -> PyResult<Py<Exported>> {
+    let holder = Some(holder);
+    Py::new(py, Exported { holder })
+}
+
 fn export(py: Python<'_>, holder: Holder) -> PyResult<Py<PyAny>> {
-    let exported = Py::new(
-        py,
-        Exported {
-            holder: Some(holder),
-        },
-    )?;
     Ok(py
         .import("numpy")?
-        .call_method1("from_dlpack", (exported,))?
+        .call_method1("from_dlpack", (producer(py, holder)?,))?
         .unbind())
 }
 
@@ -651,17 +683,22 @@ pub fn array_i32(py: Python<'_>, values: Vec<i32>) -> PyResult<Py<PyAny>> {
     )
 }
 
+fn holder_rows_f64(rows: Vec<[f64; 3]>) -> Holder {
+    Holder {
+        shape: [rows.len() as i64, 3],
+        data: Data::F64(flatten(rows)),
+        ndim: 2,
+    }
+}
+
 /// `rows` as an `(n, 3)` numpy array that owns them.
 pub fn array_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<Py<PyAny>> {
-    let n = rows.len() as i64;
-    export(
-        py,
-        Holder {
-            data: Data::F64(flatten(rows)),
-            shape: [n, 3],
-            ndim: 2,
-        },
-    )
+    export(py, holder_rows_f64(rows))
+}
+
+/// `rows` as an `(n, 3)` DLPack producer that owns them, without numpy.
+pub fn producer_rows_f64(py: Python<'_>, rows: Vec<[f64; 3]>) -> PyResult<Py<Exported>> {
+    producer(py, holder_rows_f64(rows))
 }
 
 /// `rows` as an `(n, 3)` uint32 numpy array that owns them.

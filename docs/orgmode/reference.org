@@ -355,7 +355,7 @@ is available.
 | Module function | Role |
 |-----------------+------|
 | =dist2_ortho_diffs(dx, dy, dz, bx, by, bz)= | SoA orthorhombic batch wrap |
-| =filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)= | Filter shifted candidate pairs below =cut2=; returns dict of =i, j, shift, dist2, vector=. Warns once for a box with a negative edge beside an imported linkcell older than 0.10.0 |
+| =filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)= | Filter shifted candidate pairs below =cut2=; returns dict of =i, j, shift, dist2, vector=. Raises =ValueError= for a box with a negative edge where an imported linkcell older than 0.10.0 would make it lose pairs |
 | =ring_centroid(cell, beads, xyz)= | Bead-major ring-polymer centroids inside the primary cell, each bead at its image nearest to bead 0 |
 | =pairs_within_images(cell, periodic, xyz, cutoff, half=True)= | Enumerate all periodic images within =cutoff=; returns dict of =i, j, shift, d, dist2= |
 | =cutoff_exceeds_half_width(cell, periodic, cutoff)=, =image_extents(cell, periodic, cutoff)= | Multi-image cutoff predicate and per-axis shell extents |

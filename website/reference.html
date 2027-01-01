@@ -1194,7 +1194,7 @@ is available.
 
 <tr>
 <td class="org-left"><code>filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)</code></td>
-<td class="org-left">Filter shifted candidate pairs below <code>cut2</code>; returns dict of <code>i, j, shift, dist2, vector</code>. Warns once for a box with a negative edge beside an imported linkcell older than 0.10.0</td>
+<td class="org-left">Filter shifted candidate pairs below <code>cut2</code>; returns dict of <code>i, j, shift, dist2, vector</code>. Raises <code>ValueError</code> for a box with a negative edge where an imported linkcell older than 0.10.0 would make it lose pairs</td>
 </tr>
 
 <tr>

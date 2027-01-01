@@ -8,12 +8,12 @@
 
 > Calculate displacements in periodic cells. Rust and C expose the kernels, C++ wraps the C interface and Python can read host DLPack arrays in place.
 
-Version 0.4.0. [Manual](https://lode-org.github.io/minimage/) / [Source](https://github.com/lode-org/minimage) / [Rust API](https://docs.rs/minimage) / [Releases](https://github.com/lode-org/minimage/releases) / [LODE catalogue](https://lode-org.github.io/ecosystem.html)
+[Manual](https://lode-org.github.io/minimage/) / [Source](https://github.com/lode-org/minimage) / [Rust API](https://docs.rs/minimage) / [Releases](https://github.com/lode-org/minimage/releases) / [LODE catalogue](https://lode-org.github.io/ecosystem.html)
 
 ## Install
 
 - Rust: `cargo add minimage`
-- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage 0.4)`). pkg-config: `pkg-config --cflags --libs minimage`.
+- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage)`). pkg-config: `pkg-config --cflags --libs minimage`.
 - Python 3.10 or newer: `pip install minimage`. Each release has one abi3 wheel per platform (Linux x86_64 and aarch64 manylinux_2_28, macOS arm64, Windows x86_64). Elsewhere pip builds the sdist, which needs a Rust toolchain.
 
 ## Core API
@@ -375,9 +375,15 @@ The Python =Cell= shows only the vectors it was given. Its =a=, =b=,
 and =fixed32=, and the cell that =ring_centroid= folds into all follow
 it: =Cell.ortho(-15, 10, 10)= has =a = [-15, 0, 0]=, and the shift
 =[1, 0, 0]= moves an atom by =-15= along x. linkcell counts the same way
-from 0.10.0 on. With an older linkcell imported, =filter_shifted= warns
-once for such a box, because it drops valid pairs whose shifts that
-linkcell counted.
+from 0.10.0 on. From 0.7.0 to 0.9.0 it counts along the positive of such
+an edge, and before that it also misses pairs across it. =filter_shifted=
+would lose those pairs, so beside such a linkcell it raises =ValueError=
+and names the version it needs. It asks the imported linkcell for one
+pair and does not go by its version, so a source build is judged by what
+it does. A box with positive edges, a sheared cell, and shifts that fit
+from another search go through. For the last, linkcell has to be 0.7.0 or
+later. =minimage_filter_shifted= in C and C++ cannot see where its shifts
+come from, so use linkcell 0.10.0 or later there.
 
 Two positions folded into the box are less than one length apart on
 every axis, so the wrap is two selects and the floor runs only past
@@ -1578,7 +1584,7 @@ is available.
 | Module function | Role |
 |-----------------+------|
 | =dist2_ortho_diffs(dx, dy, dz, bx, by, bz)= | SoA orthorhombic batch wrap |
-| =filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)= | Filter shifted candidate pairs below =cut2=; returns dict of =i, j, shift, dist2, vector=. Warns once for a box with a negative edge beside an imported linkcell older than 0.10.0 |
+| =filter_shifted(cell, xyz, ii, jj, shift, cut2, want_vector=False)= | Filter shifted candidate pairs below =cut2=; returns dict of =i, j, shift, dist2, vector=. Raises =ValueError= for a box with a negative edge where an imported linkcell older than 0.10.0 would make it lose pairs |
 | =ring_centroid(cell, beads, xyz)= | Bead-major ring-polymer centroids inside the primary cell, each bead at its image nearest to bead 0 |
 | =pairs_within_images(cell, periodic, xyz, cutoff, half=True)= | Enumerate all periodic images within =cutoff=; returns dict of =i, j, shift, d, dist2= |
 | =cutoff_exceeds_half_width(cell, periodic, cutoff)=, =image_extents(cell, periodic, cutoff)= | Multi-image cutoff predicate and per-axis shell extents |
