@@ -8,12 +8,12 @@
 
 > Calculate displacements in periodic cells. Rust and C expose the kernels, C++ wraps the C interface and Python can read host DLPack arrays in place.
 
-Version 0.4.0. [Manual](https://lode-org.github.io/minimage/) / [Source](https://github.com/lode-org/minimage) / [Rust API](https://docs.rs/minimage) / [Releases](https://github.com/lode-org/minimage/releases) / [LODE catalogue](https://lode-org.github.io/ecosystem.html)
+[Manual](https://lode-org.github.io/minimage/) / [Source](https://github.com/lode-org/minimage) / [Rust API](https://docs.rs/minimage) / [Releases](https://github.com/lode-org/minimage/releases) / [LODE catalogue](https://lode-org.github.io/ecosystem.html)
 
 ## Install
 
 - Rust: `cargo add minimage`
-- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage 0.4)`). pkg-config: `pkg-config --cflags --libs minimage`.
+- C and C++: the static library (`--features capi`, on by default) or the shared library, plus `include/minimage.h` or `include/minimage.hpp`. Meson exposes `minimage_dep`. CMake exposes `minimage::minimage` (`find_package(minimage)`). pkg-config: `pkg-config --cflags --libs minimage`.
 - Python 3.10 or newer: `pip install minimage`. Each release has one abi3 wheel per platform (Linux x86_64 and aarch64 manylinux_2_28, macOS arm64, Windows x86_64). Elsewhere pip builds the sdist, which needs a Rust toolchain.
 
 ## Core API
