@@ -2,6 +2,14 @@
 
 <!-- towncrier release notes start -->
 
+## 0.6.2 - 2027-01-01
+
+### Fixed
+
+The text index includes the same wrap tag, CMake requirement and SIMD
+description as the README and the Org manual. The release script updates
+the index when it writes the tag.
+
 ## 0.6.1 - 2027-01-01
 
 ### Fixed
