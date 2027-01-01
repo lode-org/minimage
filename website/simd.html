@@ -123,13 +123,9 @@ selection gate. The kernels do not enable it.
 <p>
 The float batches (<code>dist2_many</code>, <code>dist2_pairs</code>, <code>wrap_many</code>,
 <code>dist2_ortho_diffs</code>) use the AVX kernel for both the <code>avx</code> and <code>avx2</code>
-paths. The orthorhombic <code>wrap_many</code> stays on that four-wide kernel
-even when AVX-512 is selected, because a 64-byte store splits a cache
-line on most alignments. The <code>rgsafemath</code> feature changes both on the
-<code>avx512</code> path: <code>dist2_many</code>, <code>dist2_pairs</code> and <code>wrap_many</code> in an
-orthorhombic or a general cell run the eight-wide kernels of
-rgsafemath-core, which store the same bits. Any other path, a forced
-one included, keeps the kernels here. Orthorhombic <code>dist2_pairs</code> and <code>dist2_many</code>
+paths. On the <code>avx512</code> path, <code>dist2_many</code>, <code>dist2_pairs</code> and <code>wrap_many</code>
+use eight lanes in rgsafemath-core for orthorhombic and general cells.
+The other paths keep their own kernels. The output bits agree. Orthorhombic <code>dist2_pairs</code> and <code>dist2_many</code>
 use the full width of the selected path. A lane with <code>|d| / L</code> below
 one million stays in the vector form when it is more than one box
 away. A larger quotient, or a NaN, runs the scalar code for that
@@ -336,8 +332,7 @@ shared rounding is unchanged.
 <p>
 The table above was measured with the form that took the image number
 from the reciprocal alone. A comparison with the tie-checked form on
-another CPU (Ryzen 9 9950X, one thread, built without the <code>rgsafemath</code>
-feature, least of three rounds) gives the time ratios below (new divided
+another CPU (Ryzen 9 9950X, one thread, using the local kernels, least of three rounds) gives the time ratios below (new divided
 by former); other work ran on the machine, so ratios within a tenth of
 one say nothing. Four row kinds were timed: "one box" has both positions
 uniform inside the box; "far" has both uniform within three box lengths
@@ -408,9 +403,8 @@ by 16 lattice, where many differences are exactly half an edge. Here
 
 <p>
 The exact image costs up to a third for far or mixed distances on
-AVX-512, while the other cases take the same time or less. The default
-build takes its AVX-512 distances and wraps from rgsafemath-core, and
-those did not change.
+AVX-512, while the other cases take the same time or less. These ratios describe the local kernels. The AVX-512
+build uses rgsafemath-core for these batches.
 </p>
 
 <p>
