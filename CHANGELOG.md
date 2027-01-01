@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## 0.6.1 - 2027-01-01
+
+### Fixed
+
+The SIMD reference identifies the distance and wrapping kernels that
+use rgsafemath on AVX-512. The timing table describes the local kernels.
+
 ## 0.6.0 - 2027-01-01
 
 ### Changed
