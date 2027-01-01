@@ -1,6 +1,6 @@
 # minimage
 
-A build from this repository needs a checkout of rgsafemath beside it, as CI makes one. The crate from crates.io and the wheels from PyPI do not.
+Cargo reads the version of rgsafemath-core from the workspace lock file. Meson and CMake build with the same lock.
 
 <p align="center">
   <img src="assets/branding/minimage-logo-light.svg" width="360" alt="minimage">

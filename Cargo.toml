@@ -31,9 +31,7 @@ name = "minimage"
 crate-type = ["rlib", "staticlib", "cdylib"]
 
 [features]
-default = ["capi", "rgsafemath"]
-# Batch wrap and distance kernels call rgsafemath-core.
-rgsafemath = ["dep:rgsafemath-core"]
+default = ["capi"]
 capi = []
 capi-compat-names = ["capi"]
 
@@ -46,7 +44,7 @@ lto = true
 codegen-units = 1
 
 [dependencies]
-rgsafemath-core = { path = "../rgsafemath/crates/rgsafemath-core", version = ">=0.25.0, <0.27", optional = true }
+rgsafemath-core = "0.27.1"
 
 [dev-dependencies]
 mimalloc = "0.1.52"

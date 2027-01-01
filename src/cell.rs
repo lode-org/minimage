@@ -445,9 +445,9 @@ impl Cell {
         let alpha = angles_deg[0].to_radians();
         let beta = angles_deg[1].to_radians();
         let gamma = angles_deg[2].to_radians();
-        let cos_a = con_box_cos_rad(alpha);
-        let cos_b = con_box_cos_rad(beta);
-        let (sin_g, cos_g) = con_box_sincos_rad(gamma);
+        let cos_a = rgsafemath_core::cos_certified(alpha);
+        let cos_b = rgsafemath_core::cos_certified(beta);
+        let (sin_g, cos_g) = rgsafemath_core::sincos_certified(gamma);
         if con_box_gamma_is_degenerate(angles_deg[2]) {
             return Err(Error::BadBox);
         }
@@ -494,7 +494,7 @@ impl Cell {
             if deg == 90.0 {
                 (0.0, 1.0)
             } else {
-                let (s, c) = con_box_sincos_rad(deg.to_radians());
+                let (s, c) = rgsafemath_core::sincos_certified(deg.to_radians());
                 (c, s)
             }
         };
@@ -1041,7 +1041,7 @@ impl Cell {
     }
 
     /// [`Self::frame`] for the rgsafemath-core kernels, if they take it.
-    #[cfg(all(target_arch = "x86_64", minimage_avx512, feature = "rgsafemath"))]
+    #[cfg(all(target_arch = "x86_64", minimage_avx512))]
     #[inline(always)]
     pub(crate) fn wide_view(&self) -> Option<crate::fused::wide::View<'_>> {
         use crate::fused::wide::View;
@@ -1659,38 +1659,6 @@ const CON_BOX_GAMMA_TOL_DEG: f64 = 1e-10;
 fn con_box_gamma_is_degenerate(gamma_deg: f64) -> bool {
     let past = (gamma_deg % 180.0).abs();
     smaller(past, 180.0 - past) < CON_BOX_GAMMA_TOL_DEG
-}
-
-/// Cross-platform cosine for crystallographic cell angles.
-#[inline]
-fn con_box_cos_rad(rad: f64) -> f64 {
-    #[cfg(feature = "rgsafemath")]
-    {
-        rgsafemath_core::cos_certified(rad)
-    }
-    #[cfg(not(feature = "rgsafemath"))]
-    {
-        #[allow(clippy::disallowed_methods)]
-        {
-            rad.cos()
-        }
-    }
-}
-
-/// Cross-platform `(sin, cos)` pair for crystallographic cell angles.
-#[inline]
-fn con_box_sincos_rad(rad: f64) -> (f64, f64) {
-    #[cfg(feature = "rgsafemath")]
-    {
-        rgsafemath_core::sincos_certified(rad)
-    }
-    #[cfg(not(feature = "rgsafemath"))]
-    {
-        #[allow(clippy::disallowed_methods)]
-        {
-            rad.sin_cos()
-        }
-    }
 }
 
 #[cfg(test)]
